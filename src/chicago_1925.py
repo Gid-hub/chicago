@@ -830,7 +830,7 @@ DIFFICULTY_STEPS = [("0.75x", 0.75), ("1.0x", 1.0), ("1.25x", 1.25), ("1.5x", 1.
 DIFFICULTY_VALUES = [v for _, v in DIFFICULTY_STEPS]
 START_HP_STEPS = [("300", 300), ("500", 500), ("750", 750)]
 START_HP_VALUES = [v for _, v in START_HP_STEPS]
-DRAIN_STEPS = [("AV", 0.0), ("LÅG", 0.03), ("NORMAL", 0.055), ("HÖG", 0.09)]
+DRAIN_STEPS = [("AV", 0.0), ("LÅG", 0.04), ("NORMAL", 0.072), ("HÖG", 0.105)]
 DRAIN_MAP = dict(DRAIN_STEPS)
 LOOP_STEP_OPTIONS = [("+10%", 0.10), ("+20%", 0.20), ("+35%", 0.35)]
 LOOP_STEP_VALUES = [v for _, v in LOOP_STEP_OPTIONS]
@@ -1331,8 +1331,243 @@ SPRITE_BOSS_LEFT = pygame.transform.flip(SPRITE_BOSS, True, False).convert_alpha
 SPRITE_BOSS_HURT = make_hurt_sprite(SPRITE_BOSS)
 SPRITE_BOSS_HURT_LEFT = pygame.transform.flip(SPRITE_BOSS_HURT, True, False).convert_alpha()
 
+def create_cobble_tile(size):
+    surf = pygame.Surface((size, size))
+    surf.fill((18, 18, 22))
+    rows = 3
+    cols = 3
+    bh = size // rows
+    bw = size // cols
+    for r in range(rows):
+        off = (bw // 2) if (r % 2 == 1) else 0
+        for c in range(-1, cols + 1):
+            rx = c * bw + off
+            ry = r * bh
+            shade = (26, 26, 32) if (r + c) % 2 == 0 else (22, 22, 28)
+            rect = pygame.Rect(rx + 1, ry + 1, bw - 2, bh - 2)
+            pygame.draw.rect(surf, shade, rect)
+            pygame.draw.line(surf, (36, 36, 42), (rect.left, rect.top), (rect.right - 1, rect.top), 1)
+    return surf
+
+
+def create_marble_tile(size):
+    surf = pygame.Surface((size, size))
+    half = size // 2
+    for r in range(2):
+        for c in range(2):
+            col = (28, 28, 34) if (r + c) % 2 == 0 else (18, 18, 22)
+            pygame.draw.rect(surf, col, (c * half, r * half, half, half))
+    pygame.draw.rect(surf, (38, 38, 46), (0, 0, size, size), 1)
+    return surf
+
+
+def create_planks_tile(size):
+    surf = pygame.Surface((size, size))
+    surf.fill((14, 14, 14))
+    plank_h = size // 4
+    for p in range(4):
+        py = p * plank_h
+        col = (24, 24, 24) if p % 2 == 0 else (19, 19, 19)
+        pygame.draw.rect(surf, col, (0, py + 1, size, plank_h - 1))
+        pygame.draw.line(surf, (10, 10, 10), (0, py), (size, py), 1)
+        nx = 6 if p % 2 == 0 else size - 7
+        pygame.draw.circle(surf, (46, 46, 46), (nx, py + plank_h // 2), 1)
+    return surf
+
+
+def create_dock_planks_tile(size):
+    surf = pygame.Surface((size, size))
+    surf.fill((21, 21, 21))
+    plank_h = size // 4
+    for p in range(4):
+        py = p * plank_h
+        col = (54, 54, 54) if p % 2 == 0 else (46, 46, 46)
+        pygame.draw.rect(surf, col, (0, py + 1, size, plank_h - 1))
+        pygame.draw.line(surf, (17, 17, 17), (0, py), (size, py), 1)
+        nx = 6 if p % 2 == 0 else size - 7
+        pygame.draw.circle(surf, (104, 104, 104), (nx, py + plank_h // 2), 1)
+    return surf
+
+
+def create_water_tile(size, phase=0):
+    surf = pygame.Surface((size, size))
+    surf.fill((10, 10, 15))
+    shift = 6 if phase else 0
+    for wy in (7, 17, 27, 34):
+        x0 = (4 + shift + (wy % 5)) % (size - 12)
+        pygame.draw.line(surf, (62, 62, 74), (x0, wy), (x0 + 10, wy), 1)
+        if x0 + 14 < size:
+            pygame.draw.line(surf, (38, 38, 46), (x0 + 12, wy + 1), (x0 + 16, wy + 1), 1)
+    pygame.draw.rect(surf, (22, 22, 30), (0, 0, size, size), 1)
+    return surf
+
+
+def create_grate_tile(size):
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    pygame.draw.rect(surf, (12, 12, 14, 90), (0, 0, size, size))
+    for bx in (6, 15, 24, 32):
+        pygame.draw.line(surf, SILVER, (bx, 0), (bx, size), 2)
+        pygame.draw.line(surf, DARK_GRAY, (bx + 2, 0), (bx + 2, size), 1)
+    for by in (8, size - 9):
+        pygame.draw.line(surf, MID_GRAY, (0, by), (size, by), 2)
+    pygame.draw.rect(surf, DARK_GRAY, (0, 0, size, size), 1)
+    return surf
+
+
+def create_crate_tile(size, cracked=False):
+    surf = pygame.Surface((size, size))
+    surf.fill((38, 38, 38))
+    pygame.draw.rect(surf, WHITE, (2, 2, size - 4, size - 4), 2)
+    pygame.draw.rect(surf, (24, 24, 28), (6, 6, size - 12, size - 12), 1)
+    pygame.draw.line(surf, SILVER, (6, 6), (size - 7, size - 7), 2)
+    pygame.draw.line(surf, SILVER, (size - 7, 6), (6, size - 7), 2)
+    if cracked:
+        pygame.draw.line(surf, BLACK, (8, 4), (size // 2, size // 2), 3)
+        pygame.draw.line(surf, BLACK, (size // 2, size // 2), (size - 9, size - 5), 3)
+        pygame.draw.line(surf, BLACK, (size // 2, size // 2), (10, size - 8), 2)
+    return surf
+
+
+def create_barrel_tile(size, cracked=False):
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    cx = size // 2
+    # Mjuk skugga under ekfatet
+    pygame.draw.ellipse(surf, (10, 10, 14, 150), (cx - 13, size - 9, 26, 7))
+    # Buktande ekfat i sidovy (större bredd på mitten)
+    for dy, w_half in ((7, 10), (9, 11), (12, 12), (15, 13), (19, 13), (23, 12), (26, 11), (29, 10)):
+        pygame.draw.rect(surf, (58, 58, 58), (cx - w_half, dy, w_half * 2, 3))
+    # Vertikala ekstavar med ljus/skuggning för 3D-rundning
+    pygame.draw.rect(surf, (84, 84, 84), (cx - 6, 8, 12, 22))
+    pygame.draw.rect(surf, (96, 96, 96), (cx - 3, 8, 5, 22))
+    for sx in (cx - 8, cx - 4, cx, cx + 4, cx + 8):
+        pygame.draw.line(surf, (32, 32, 32), (sx, 8), (sx, 30), 1)
+    # Tydligt topplock (oval)
+    pygame.draw.ellipse(surf, (76, 76, 76), (cx - 10, 4, 20, 7))
+    pygame.draw.ellipse(surf, SILVER, (cx - 10, 4, 20, 7), 1)
+    # Två kraftiga järnband med nitar
+    for hy in (12, 24):
+        pygame.draw.rect(surf, (24, 24, 26), (cx - 13, hy, 26, 4))
+        pygame.draw.line(surf, WHITE, (cx - 12, hy), (cx + 12, hy), 1)
+        for rx in (cx - 8, cx, cx + 8):
+            pygame.draw.circle(surf, SILVER, (rx, hy + 2), 1)
+    # Yttre kontur i botten
+    pygame.draw.arc(surf, SILVER, (cx - 10, 27, 20, 6), math.pi, 2 * math.pi, 1)
+    if cracked:
+        pygame.draw.line(surf, BLACK, (cx + 2, 10), (cx - 2, 19), 2)
+        pygame.draw.line(surf, BLACK, (cx - 2, 19), (cx + 3, 28), 2)
+        pygame.draw.circle(surf, (18, 18, 22, 230), (cx + 3, 32), 3)
+    return surf
+
+
+def create_spill_tile(size):
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    pygame.draw.ellipse(surf, (18, 18, 22, 235), (4, 8, size - 8, size - 14))
+    pygame.draw.ellipse(surf, (125, 125, 138, 220), (4, 8, size - 8, size - 14), 1)
+    pygame.draw.ellipse(surf, (220, 220, 230, 230), (10, 13, 10, 5))
+    pygame.draw.circle(surf, WHITE, (24, 22), 2)
+    return surf
+
+
 TILE_WALL = create_brick_tile(TILE_SIZE).convert()
 TILE_FLOOR = create_floor_tile(TILE_SIZE).convert()
+TILE_FLOOR_COBBLE = create_cobble_tile(TILE_SIZE).convert()
+TILE_FLOOR_MARBLE = create_marble_tile(TILE_SIZE).convert()
+TILE_FLOOR_PLANKS = create_planks_tile(TILE_SIZE).convert()
+TILE_FLOOR_DOCK = create_dock_planks_tile(TILE_SIZE).convert()
+TILE_WATER_FRAMES = (create_water_tile(TILE_SIZE, 0).convert(), create_water_tile(TILE_SIZE, 1).convert())
+TILE_GRATE = create_grate_tile(TILE_SIZE).convert_alpha()
+TILE_CRATE = create_crate_tile(TILE_SIZE, False).convert()
+TILE_CRATE_CRACKED = create_crate_tile(TILE_SIZE, True).convert()
+TILE_BARREL = create_barrel_tile(TILE_SIZE, False).convert_alpha()
+TILE_BARREL_CRACKED = create_barrel_tile(TILE_SIZE, True).convert_alpha()
+TILE_SPILL = create_spill_tile(TILE_SIZE).convert_alpha()
+LEVEL_FLOOR_STYLES = {
+    1: TILE_FLOOR_COBBLE,
+    2: TILE_FLOOR_COBBLE,
+    3: TILE_FLOOR_PLANKS,
+    4: TILE_FLOOR_COBBLE,
+    5: TILE_FLOOR,
+    6: TILE_FLOOR_DOCK,
+    7: TILE_FLOOR,
+    8: TILE_FLOOR_MARBLE,
+    9: TILE_FLOOR_MARBLE,
+    10: TILE_FLOOR,
+}
+
+
+def create_wood_wall_tile(size):
+    surf = pygame.Surface((size, size))
+    surf.fill((64, 64, 64))
+    pygame.draw.rect(surf, (116, 116, 116), (0, 0, size, size), 1)
+    pygame.draw.line(surf, SILVER, (1, 1), (size - 2, 1), 2)
+    pygame.draw.line(surf, (22, 22, 22), (1, size - 2), (size - 2, size - 2), 2)
+    pygame.draw.rect(surf, (38, 38, 38), (5, 6, size - 10, size - 12))
+    pygame.draw.rect(surf, (132, 132, 132), (5, 6, size - 10, size - 12), 1)
+    pygame.draw.rect(surf, (20, 20, 20), (8, 9, size - 16, size - 18), 1)
+    for vx in (13, size // 2, size - 14):
+        pygame.draw.line(surf, (50, 50, 50), (vx, 10), (vx, size - 11), 1)
+    return surf
+
+
+def create_deco_wall_tile(size):
+    surf = pygame.Surface((size, size))
+    surf.fill((46, 46, 52))
+    pygame.draw.rect(surf, (24, 24, 28), (0, 0, size, size), 1)
+    pygame.draw.line(surf, SILVER, (1, 1), (size - 2, 1), 2)
+    pygame.draw.line(surf, (22, 22, 26), (1, size - 2), (size - 2, size - 2), 2)
+    for fx in range(6, size - 5, 5):
+        pygame.draw.line(surf, (30, 30, 36), (fx, 5), (fx, size - 5), 1)
+        pygame.draw.line(surf, (78, 78, 88), (fx + 1, 5), (fx + 1, size - 5), 1)
+    pygame.draw.rect(surf, (96, 96, 106), (3, 3, size - 6, size - 6), 1)
+    return surf
+
+
+def create_metal_wall_tile(size):
+    surf = pygame.Surface((size, size))
+    surf.fill((36, 38, 42))
+    pygame.draw.rect(surf, (20, 20, 24), (0, 0, size, size), 1)
+    pygame.draw.line(surf, (82, 86, 94), (1, 1), (size - 2, 1), 1)
+    pygame.draw.line(surf, (22, 24, 28), (2, size // 2), (size - 3, size // 2), 2)
+    pygame.draw.line(surf, (64, 68, 74), (2, size // 2 + 2), (size - 3, size // 2 + 2), 1)
+    for rx, ry in ((5, 5), (size - 6, 5), (5, size - 6), (size - 6, size - 6)):
+        pygame.draw.circle(surf, (18, 18, 22), (rx + 1, ry + 1), 2)
+        pygame.draw.circle(surf, SILVER, (rx, ry), 2)
+    return surf
+
+
+def create_harbor_wall_tile(size):
+    surf = pygame.Surface((size, size))
+    surf.fill((22, 22, 26))
+    blocks = [
+        (1, 1, size // 2 - 2, size // 2 - 2, (48, 48, 54)),
+        (size // 2 + 1, 1, size // 2 - 2, size // 2 - 2, (42, 42, 48)),
+        (1, size // 2 + 1, size - 2, size // 2 - 2, (38, 38, 44)),
+    ]
+    for bx, by, bw, bh, col in blocks:
+        pygame.draw.rect(surf, col, (bx, by, bw, bh))
+        pygame.draw.line(surf, (76, 76, 84), (bx, by), (bx + bw - 1, by), 1)
+        pygame.draw.line(surf, (16, 16, 20), (bx, by + bh - 1), (bx + bw - 1, by + bh - 1), 1)
+    return surf
+
+
+TILE_WALL_WOOD = create_wood_wall_tile(TILE_SIZE).convert()
+TILE_WALL_DECO = create_deco_wall_tile(TILE_SIZE).convert()
+TILE_WALL_METAL = create_metal_wall_tile(TILE_SIZE).convert()
+TILE_WALL_HARBOR = create_harbor_wall_tile(TILE_SIZE).convert()
+LEVEL_WALL_STYLES = {
+    1: TILE_WALL,
+    2: TILE_WALL_DECO,
+    3: TILE_WALL_WOOD,
+    4: TILE_WALL_HARBOR,
+    5: TILE_WALL_METAL,
+    6: TILE_WALL_HARBOR,
+    7: TILE_WALL,
+    8: TILE_WALL_WOOD,
+    9: TILE_WALL_DECO,
+    10: TILE_WALL_METAL,
+}
+WALL_SHADOW_STRIP = pygame.Surface((TILE_SIZE, 4), pygame.SRCALPHA)
+WALL_SHADOW_STRIP.fill((0, 0, 0, 110))
 
 # --- HJÄLPFUNKTIONER ---
 def is_service_exit(event):
@@ -1599,6 +1834,12 @@ def save_highscores(scores):
 
 def qualifies_for_highscore(score, scores):
     return score > 0 and (len(scores) < 5 or score > scores[-1]["score"])
+
+
+def format_hs_level(entry):
+    lv = entry.get("level", 1)
+    rnd = int(entry.get("round", 1))
+    return f"R{rnd} KV.{lv}" if rnd >= 2 else f"KV.{lv}"
 
 def get_local_player_name(client_id):
     scores = load_highscores()
@@ -2593,6 +2834,78 @@ def draw_cinema_marquee(surface, bond_tagline, elapsed_ms, tick_ms):
     surface.blit(txt_surf, (cx - txt_surf.get_width() // 2, cy - txt_surf.get_height() // 2))
 
 
+ATTRACT_ENABLED = False
+ATTRACT_IDLE_MS = 30000
+ATTRACT_DURATION_MS = 16000
+
+
+def show_attract_screen():
+    pygame.event.clear(pygame.KEYDOWN)
+    started_ms = pygame.time.get_ticks()
+    blink_timer = 0
+    cards = [
+        (pygame.transform.scale(PLAYER_SPRITES[0], (48, 48)), "DETEKTIVEN", "Skjut banditer, hitta nyckeln", "och överlev natten."),
+        (pygame.transform.scale(SPRITE_ENEMY, (48, 48)), "BANDITERNA", "Stjäl ditt liv i närkamp.", "Skjut först, fråga sen!"),
+        (pygame.transform.scale(SPRITE_BOSS, (56, 56)), "BARON BRÄNNVIN", "Kvarter 10:s boss. Kastar", "brinnande molotovcocktails."),
+        (pygame.transform.scale(SPRITE_COFFEE, (44, 44)), "SVART KAFFE", "+100 liv. Akta — skjut inte", "sönder din egen kopp!"),
+        (pygame.transform.scale(SPRITE_WHISKY, (44, 44)), "SMUGGELWHISKY", "Drick: -45 liv & yr i 2 sek.", "Skjut: 2x2 eldpöl på golvet!"),
+        (pygame.transform.scale(SPRITE_KEY, (44, 44)), "NYCKELN", "Låser upp utgångsdörren", "till nästa kvarter."),
+    ]
+    while True:
+        clock.tick(60)
+        blink_timer += 1
+        now_ms = pygame.time.get_ticks()
+        if (now_ms - started_ms) >= ATTRACT_DURATION_MS:
+            return "SPLASH"
+        for event in pygame.event.get():
+            if is_service_exit(event):
+                return "QUIT"
+            if event.type == pygame.KEYDOWN:
+                sfx.play("click")
+                return "SPLASH"
+
+        screen.fill(BLACK)
+        draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
+
+        hdr = render_deco_text("KVÄLLENS ROLLISTA  •  1925", banner_font, WHITE, letter_spacing=3)
+        if hdr.get_width() > WIDTH - 100:
+            hdr = render_deco_text("KVÄLLENS ROLLISTA  •  1925", sub_font, WHITE, letter_spacing=2)
+        screen.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 44))
+
+        sub = hud_font.render("FULAST I FINSPÅNG — GUIDE FÖR INVIGDA", True, SILVER)
+        screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 92))
+
+        col_w, row_h = 345, 112
+        start_x = (WIDTH - (col_w * 2 + 24)) // 2
+        start_y = 132
+        for idx, (spr, title, l1, l2) in enumerate(cards):
+            col_i = idx % 2
+            row_i = idx // 2
+            cx = start_x + col_i * (col_w + 24)
+            cy = start_y + row_i * (row_h + 18)
+            c_rect = pygame.Rect(cx, cy, col_w, row_h)
+            pygame.draw.rect(screen, (18, 18, 22), c_rect)
+            pygame.draw.rect(screen, SILVER, c_rect, 1)
+            pygame.draw.rect(screen, (52, 52, 60), c_rect.inflate(-8, -8), 1)
+
+            spr_x = c_rect.left + 16 + (56 - spr.get_width()) // 2
+            spr_y = c_rect.centery - spr.get_height() // 2
+            screen.blit(spr, (spr_x, spr_y))
+
+            tx = c_rect.left + 86
+            t_surf = render_deco_text(title, hud_font, WHITE, letter_spacing=2)
+            screen.blit(t_surf, (tx, c_rect.top + 18))
+            screen.blit(hud_font.render(l1, True, SILVER), (tx, c_rect.top + 48))
+            screen.blit(hud_font.render(l2, True, SILVER), (tx, c_rect.top + 70))
+
+        if (blink_timer // 28) % 2 == 0:
+            foot = render_deco_text("TRYCK VALFRI KNAPP FÖR ATT ÅTERGÅ", hud_font, WHITE, letter_spacing=2)
+            screen.blit(foot, (WIDTH // 2 - foot.get_width() // 2, 550))
+
+        draw_film_grain(screen)
+        present_frame()
+
+
 # --- HUVUDMENY (SPLASH SCREEN) ---
 def show_splash_screen():
     highscores = load_highscores()
@@ -2604,16 +2917,27 @@ def show_splash_screen():
     selected_option = 0
     blink_timer = 0
     splash_started_ms = pygame.time.get_ticks()
+    last_input_ms = splash_started_ms
     bond_tagline = get_current_marquee_tagline()
 
     while True:
         clock.tick(60)
         blink_timer += 1
+        now_ms = pygame.time.get_ticks()
+        if ATTRACT_ENABLED and (now_ms - last_input_ms) >= ATTRACT_IDLE_MS:
+            att = show_attract_screen()
+            if att == "QUIT":
+                return "QUIT"
+            splash_started_ms = pygame.time.get_ticks()
+            last_input_ms = splash_started_ms
+            pygame.event.clear(pygame.KEYDOWN)
+            continue
 
         for event in pygame.event.get():
             if is_service_exit(event):
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
+                last_input_ms = now_ms
                 if event.key == pygame.K_m:
                     toggle_music_hotkey()
                 elif controls.is_up(event):
@@ -2670,7 +2994,7 @@ def show_splash_screen():
         for idx, entry in enumerate(highscores[:5]):
             y_pos = 218 + idx * 29
             rank_str = f"{idx + 1}.  {entry['name']}"
-            val_str = f"KV.{entry.get('level', 1)}   ${entry['score']}"
+            val_str = f"{format_hs_level(entry)}   ${entry['score']}"
             color = WHITE if idx == 0 else SILVER
             r_surf = hud_font.render(rank_str, True, color)
             v_surf = hud_font.render(val_str, True, color)
@@ -2712,7 +3036,7 @@ def show_splash_screen():
 
 # --- INMATNING AV 3 INITIALER ---
 def enter_initials_screen(score, level):
-    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ"
     indices = [0, 0, 0]
     cursor = 0
     pygame.event.clear(pygame.KEYDOWN)
@@ -2923,7 +3247,7 @@ def show_death_overlay(frozen_frame, score, level):
         present_frame()
 
 # --- SLUTSKÄRM ---
-def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_sfx=True):
+def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_sfx=True, round_num=1):
     sfx.set_music_volume(0.16)
     if play_death_sfx:
         sfx.play("scream" if title_msg == "SLUT PÅ TUREN" else "game_over")
@@ -2934,7 +3258,10 @@ def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_s
         initials = enter_initials_screen(score, level)
         if initials is None:
             return "QUIT"
-        scores.append({"name": initials, "score": score, "level": level})
+        new_entry = {"name": initials, "score": score, "level": level}
+        if int(round_num) >= 2:
+            new_entry["round"] = int(round_num)
+        scores.append(new_entry)
         scores = save_highscores(scores)
 
     blink_timer = 0
@@ -2956,7 +3283,8 @@ def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_s
         draw_deco_frame(screen, pygame.Rect(60, 45, WIDTH - 120, HEIGHT - 90))
 
         msg = render_deco_text(title_msg, banner_font, WHITE, letter_spacing=5)
-        sub_text = f"DITT BYTE: ${score}  (KVARTER {level} - {get_level_name(level)})"
+        rnd_lbl = f"R{int(round_num)} " if int(round_num) >= 2 else ""
+        sub_text = f"DITT BYTE: ${score}  ({rnd_lbl}KVARTER {level} - {get_level_name(level)})"
         sub_score = sub_font.render(sub_text, True, SILVER)
         if sub_score.get_width() > WIDTH - 160:
             sub_score = hud_font.render(sub_text, True, SILVER)
@@ -2974,7 +3302,7 @@ def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_s
         for idx, entry in enumerate(scores[:5]):
             y_pos = 252 + idx * 32
             rank_str = f"{idx + 1}.  {entry['name']}"
-            val_str = f"KV.{entry.get('level', 1)}   ${entry['score']}"
+            val_str = f"{format_hs_level(entry)}   ${entry['score']}"
             color = WHITE if (entry["score"] == score and is_new_record) else SILVER
             screen.blit(hud_font.render(rank_str, True, color), (board_rect.left + 45, y_pos))
             v_surf = hud_font.render(val_str, True, color)
@@ -3006,23 +3334,7 @@ LEVEL_MAPS = [
         "W............W.....W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
-    [
-        "WWWWWWWWWWWWWWWWWWWW",
-        "WP...W.......G.....W",
-        "W....W...M.........W",
-        "W..WWWWWW.WWWWWW...W",
-        "W........C.........W",
-        "WWWW..WWWWWWW..WWWWW",
-        "W..G..W.....W..G...W",
-        "W.....W..K..W......W",
-        "W.....W.....W..C...W",
-        "WWWW..WWWW.WWWW..WWW",
-        "W........W.........W",
-        "W...M....W....G....W",
-        "W........W.......E.W",
-        "W........W.........W",
-        "WWWWWWWWWWWWWWWWWWWW",
-    ],
+    # Kvarter 2: Stationshuset
     [
         "WWWWWWWWWWWWWWWWWWWW",
         "WP..C....W....G...KW",
@@ -3033,10 +3345,28 @@ LEVEL_MAPS = [
         "W..WWWW.....WWWW...W",
         "W........C.........W",
         "WWWW..WWWWWWW..WWWWW",
-        "W..G.....W.....G...W",
+        "W..G...........G...W",
+        "W....M...........E.W",
+        "W..................W",
+        "====================",
+        "====================",
+        "====================",
+    ],
+    # Kvarter 3: Lönnkrogen vid ån
+    [
+        "WWWWWWWWWWWWWWWWWWWW",
+        "WP...W.......G.....W",
+        "W....W...M.........W",
+        "W..WWWWWW.WWWWWW...W",
+        "W........C.........W",
+        "WWWWF.WWWWWWW.FWWWWW",
+        "W..G..W.....W..G...W",
+        "W.....W..K..W......W",
+        "W.....W.....W..C...W",
+        "WWWW.FWWWWFWWWW..WWW",
         "W........W.........W",
-        "W..WWWW..W..WWWWW..W",
-        "W....M...W......E..W",
+        "W...M....W....G....W",
+        "W........W.......E.W",
         "W........W.........W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
@@ -3058,131 +3388,150 @@ LEVEL_MAPS = [
         "W........W.......E.W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
-    # Kvarter 5: Lagerhuset
+    # Kvarter 5: Spritmagasinet
     [
         "WWWWWWWWWWWWWWWWWWWW",
-        "WP..W...M..W...G..KW",
-        "W...W......W.......W",
-        "W...W..WW..W..WW...W",
-        "W.G....W.......W...W",
-        "W......W...C...W...W",
-        "WWW..WWWWW..WWWW..WW",
-        "W..................W",
-        "W...C.........M....W",
-        "WWW..WWWWW..WWWW..WW",
-        "W......W.......W...W",
-        "W..G...W...G...W...W",
-        "W...M..W.......W...W",
-        "W......W..C.......EW",
+        "WP.......M........GW",
+        "W..WWWWXXWWWWXXWW..W",
+        "W.....C........O.M.W",
+        "WXXWW..WWWWXXWWWW..W",
+        "W..G.........G.....W",
+        "W..WWWWXXWWWWXXWW..W",
+        "W.........M........W",
+        "WXXWW..WWWW..WWWWXXW",
+        "W....G........C....W",
+        "W..WWWWXXWWWW..WW..W",
+        "W..WO........W.....W",
+        "W..W.WWXXWW..W.WW..W",
+        "WK...............E.W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
-    # Kvarter 6: Spiralkvarteret
+    # Kvarter 6: Hamnkajen
     [
         "WWWWWWWWWWWWWWWWWWWW",
-        "WP......C..........W",
-        "W..WWWWWWWWWWWWWW..W",
-        "W..W....G.......W..W",
-        "W..W..WWWWWWWW..W..W",
-        "W..W..W..K...W..W..W",
-        "W..W..W......W..W..W",
-        "W..W..W..M...W..W.GW",
-        "W..W..WWWW..WW..W..W",
+        "W..M..~~~..G..~~~.EW",
+        "W..G..~~~.....~~~..W",
+        "W..O..~~~..M..~~~..W",
+        "W..........~~~.....W",
+        "W..~~~~~~..~~~..G..W",
+        "W..~~K..~..~~~.....W",
+        "W..~~~~X~.....~~~..W",
+        "W..~~~~....C..~~~..W",
+        "W..~~~~~~XX~~~~~~..W",
+        "W.....M...........CW",
+        "W..G.....~~~~...O..W",
+        "W........~~~~..G...W",
+        "WP..M....~~~~......W",
+        "WWWWWWWWWWWWWWWWWWWW",
+    ],
+    # Kvarter 7: Spiralkvarteret
+    [
+        "WWWWWWWWWWWWWWWWWWWW",
+        "WP......C.........GW",
+        "W..WWWW##WWXWW##W..W",
+        "W..W....G......OW..W",
+        "W..#..WWWXXWWW..#..W",
+        "W..X..#..M...#..X..W",
+        "W..W..#......#..W..W",
+        "W..W..#..K...#..W.GW",
+        "W..W..WWW##WWW..W..W",
         "W..W......C.....W..W",
-        "W..WWWWWW..WWWWWW..W",
-        "W....G........M....W",
-        "W..WWWWWWWWWWWWWW..W",
+        "W..WWWWWWXXWWWWWW..W",
+        "W...OG........M....W",
+        "W..WWWW##WWXWW##W..W",
         "W.......C........E.W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
-    # Kvarter 7: Hotellkorridoren
+    # Kvarter 8: Hotellkorridoren
     [
         "WWWWWWWWWWWWWWWWWWWW",
-        "WP.W...G.W..C..W.GKW",
-        "W..W.....W.....W...W",
-        "W..W..M..W.....W...W",
-        "WW.WWW.WWWWW.WWW.WWW",
+        "W..C.W.######.W..M.W",
+        "W.G....#.MK.#....G.W",
+        "W....W.##G###.W....W",
+        "WWWWWW..O.....WWWWWW",
+        "W.M..W........W..M.W",
         "W..................W",
-        "W....WWWW..WWWW....W",
-        "W.C..W...M....W..G.W",
-        "W....WWWW..WWWW....W",
+        "W....W........W....W",
+        "WWWWWW........WWWWWW",
+        "W.G..W........W..G.W",
         "W..................W",
-        "WW.WWW.WWWWW.WWW.WWW",
-        "W..W.....W..C..W...W",
-        "W.GW..M..W.....W...W",
-        "W..W.....W....GW..EW",
-        "WWWWWWWWWWWWWWWWWWWW",
-    ],
-    # Kvarter 8: Hamnkajen
-    [
-        "WWWWWWWWWWWWWWWWWWWW",
-        "WP...W...C..W..G..KW",
-        "W..G.W......W......W",
-        "W....W..M...W......W",
-        "WW..WWW..WWWWWW..WWW",
-        "W..................W",
-        "W......C.....M.....W",
-        "WWWW..WWWWWWWW..WWWW",
-        "W..................W",
-        "W...G..........C...W",
-        "WW..WWW..WWWWWW..WWW",
-        "W....W......W......W",
-        "W..M.W..G...W......W",
-        "W....W......W....E.W",
+        "W..C.W....O...W..M.W",
+        "WWWWWW........WWWWWW",
+        "W.G......P.......E.W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
     # Kvarter 9: Pelarsalen
     [
         "WWWWWWWWWWWWWWWWWWWW",
-        "WP.......C.........W",
-        "W..WW..........WW..W",
-        "W..WG..........GW..W",
-        "W..................W",
-        "W....WW......WW....W",
-        "W..M.WW..K...WW.C..W",
-        "W........M.........W",
-        "W....WW......WW....W",
-        "W..................W",
-        "W..WG..........GW..W",
-        "W..WW..........WW..W",
-        "W........C.........W",
-        "W...............E..W",
+        "WP.......C........GW",
+        "W..W..W..W..W..W...W",
+        "W.....M........MO..W",
+        "W.W..W..W..W..W..W.W",
+        "W..G............G..W",
+        "W..W..W..W..W..W...W",
+        "W........K.........W",
+        "W.W..W..W..W..W..W.W",
+        "W..G............G..W",
+        "W..W..W..W..W..W...W",
+        "W..O..M........M...W",
+        "W.W..W..W..W..W..W.W",
+        "W........C.......E.W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
-    # Kvarter 10: Syndikatets Högkvarter
+    # Kvarter 10: Baronens Bränneri
     [
         "WWWWWWWWWWWWWWWWWWWW",
-        "WP...W..G..C..W...KW",
-        "W....W........W....W",
-        "W.WW.W..WWWW..W.WW.W",
-        "W....W........W....W",
-        "WWWW.WWW....WWW.WWWW",
-        "W........M.........W",
-        "W..G..WWW..WWW..G..W",
-        "W.....W..C...W.....W",
-        "W..M..W......W..C..W",
-        "WWWW.WWW....WWW.WWWW",
-        "W....W........W....W",
-        "W.WW.W..G..M..W.WW.W",
-        "W.............W..E.W",
+        "W.K..W...G...W...E.W",
+        "W....W.......W.....W",
+        "W.WW.W..M.M..W.WW..W",
+        "W..O............O..W",
+        "WXXW...W###W...WXX.W",
+        "W.GW..W.....W..WG..W",
+        "W..W..W..C..W..W...W",
+        "W..W..W.....W..W...W",
+        "W..W...WWFWW...W...W",
+        "W......M..O........W",
+        "W.WWXXW.....WXXWW..W",
+        "W..G..W..C..W..G...W",
+        "W........P.........W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
 ]
 
 LEVEL_NAMES = [
     "BRUKSGRÄNDEN",
-    "LÖNNKROGEN",
-    "BAKGATAN",
-    "KORSNINGEN",
-    "LAGERHUSET",
+    "STATIONSHUSET",
+    "LÖNNKROGEN VID ÅN",
+    "SKYMNINGSKORSNINGEN",
+    "SPRITMAGASINET",
+    "HAMNKAJEN",
     "SPIRALKVARTERET",
     "HOTELLKORRIDOREN",
-    "HAMNKAJEN",
     "PELARSALEN",
-    "SYNDIKATETS HÖGKVARTER",
+    "BARONENS BRÄNNERI",
 ]
+
+LEVEL_STORY_SUBTITLES = [
+    "ETT ANONYMT TIPS I NATTREGNET. JAKTEN BÖRJAR.",
+    "NATTÅGET HAR JUST LOSSAT MYSTISKA KOLLIN...",
+    "BARTENDERN VISKAR ETT NAMN: BARON BRÄNNVIN.",
+    "FÖRSTA SPÅRET AV SMUGGELWHISKY — BAKHÅLL I GATHÖRNET.",
+    "LÅDORNA STINKER AV HEMBRÄNT. SKJUT DIG FRAM.",
+    "BÅTARNA LOSSAR LÄNGST UT PÅ BRYGGAN.",
+    "EN LABYRINT IN MOT SYNDIKATETS HJÄRTA.",
+    "NYCKELN TILL BARONENS VÅNING LIGGER BAKOM GALLER.",
+    "BARONENS EGEN BANKHALL — VAKTERNA VÄNTAR.",
+    "DOFTEN AV MÄSK OCH KRUT. HAN ÄR HÄR INNE.",
+]
+BOSS_STORY_SUBTITLE = "DAGS ATT STÄNGA KRANEN FÖR GOTT."
+
 
 def get_level_name(level_num):
     return LEVEL_NAMES[(level_num - 1) % len(LEVEL_NAMES)]
+
+
+def get_level_subtitle(level_num):
+    return LEVEL_STORY_SUBTITLES[(level_num - 1) % len(LEVEL_STORY_SUBTITLES)]
 
 BOSS_ARENA_MAP = [
     "WWWWWWWWWWWWWWWWWWWW",
@@ -3227,6 +3576,7 @@ class Player:
         self.hurt_sfx_cd = 0.0
         self.hurt_spark_cd = 0.0
         self.drunk_timer = 0.0
+        self.coffee_boost_timer = 0.0
 
     def reset_position(self, x, y):
         offset = self.slot * 4
@@ -3300,11 +3650,14 @@ class Player:
         if self.drunk_timer > 0:
             self.drunk_timer = max(0.0, self.drunk_timer - dt_scale)
             dx, dy = -dx, -dy
+        speed_mult = 1.32 if self.coffee_boost_timer > 0 else 1.0
+        if self.coffee_boost_timer > 0:
+            self.coffee_boost_timer = max(0.0, self.coffee_boost_timer - dt_scale)
         if dx != 0 or dy != 0:
             self.dir = (dx, dy)
-            self.walk_tick += dt_scale
+            self.walk_tick += dt_scale * (1.35 if speed_mult > 1.0 else 1.0)
             length = math.hypot(dx, dy)
-            step = self.speed * dt_scale
+            step = self.speed * speed_mult * dt_scale
             move_x = (dx / length) * step
             move_y = (dy / length) * step
 
@@ -3330,7 +3683,7 @@ class Player:
                 if dx == 0 and dy != 0:
                     self._nudge_around_corner("y", dy, step, hit_y, walls)
 
-        drain_rate = DRAIN_MAP.get(game_settings.get("drain_level", "NORMAL"), 0.055)
+        drain_rate = DRAIN_MAP.get(game_settings.get("drain_level", "NORMAL"), 0.072)
         self.health -= drain_rate * dt_scale
         if self.shoot_cooldown > 0:
             self.shoot_cooldown = max(0, self.shoot_cooldown - 1)
@@ -3883,18 +4236,436 @@ def _pick_between(candidates, a_pos, b_pos, rng, count):
         return (in_span, abs(t - 0.5) * seg_len * 0.4 + perp)
 
     pool.sort(key=score_pos)
-    top_k = pool[:max(count * 3, min(8, len(pool)))]
-    return rng.sample(top_k, min(count, len(top_k)))
+    picked = []
+    remaining = list(pool)
+    while remaining and len(picked) < count:
+        if not picked:
+            cand = remaining[:max(4, min(8, len(remaining)))]
+            chosen = rng.choice(cand)
+        else:
+            cand = []
+            for min_sep in (TILE_SIZE * 4.5, TILE_SIZE * 3.0, TILE_SIZE * 2.0, 0.0):
+                cand = [
+                    p for p in remaining
+                    if all(math.hypot(p[0] - s[0], p[1] - s[1]) >= min_sep for s in picked)
+                ]
+                if cand:
+                    break
+            top_cand = cand[:max(4, min(8, len(cand)))]
+            chosen = rng.choice(top_cand)
+        picked.append(chosen)
+        remaining.remove(chosen)
+    return picked
+
+
+def draw_station_clock(surface, cx, cy):
+    r = 15
+    pygame.draw.circle(surface, (18, 18, 22), (cx, cy), r + 2)
+    pygame.draw.circle(surface, SILVER, (cx, cy), r + 1, 2)
+    pygame.draw.circle(surface, WHITE, (cx, cy), r - 1)
+    for h in range(12):
+        ang = math.radians(h * 30 - 90)
+        x0 = cx + math.cos(ang) * (r - 4)
+        y0 = cy + math.sin(ang) * (r - 4)
+        x1 = cx + math.cos(ang) * (r - 2)
+        y1 = cy + math.sin(ang) * (r - 2)
+        pygame.draw.line(surface, (42, 42, 48), (x0, y0), (x1, y1), 1)
+    # 11:55
+    pygame.draw.line(surface, BLACK, (cx, cy), (cx - 4, cy - 6), 2)
+    pygame.draw.line(surface, BLACK, (cx, cy), (cx - 5, cy - 10), 1)
+    pygame.draw.circle(surface, BLACK, (cx, cy), 2)
+
+
+def draw_train_sign(surface, cx, cy):
+    w, h = 176, 24
+    rect = pygame.Rect(cx - w // 2, cy - h // 2, w, h)
+    pygame.draw.rect(surface, (14, 14, 18), rect)
+    pygame.draw.rect(surface, WHITE, rect, 2)
+    pygame.draw.rect(surface, SILVER, rect.inflate(-4, -4), 1)
+    for bx in (rect.left + 6, rect.right - 7):
+        pygame.draw.circle(surface, SILVER, (bx, cy), 1)
+    txt = hud_font.render("FINSPÅNG C • SPÅR 1", True, WHITE)
+    if txt.get_width() > w - 18:
+        txt = pygame.transform.smoothscale(txt, (w - 18, txt.get_height()))
+    surface.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
+
+
+def draw_station_platform_and_tracks(surface):
+    # Perrong (rader 9–11, kolumner 1–18)
+    plat_x = OFFSET_X + TILE_SIZE
+    plat_y = OFFSET_Y + 9 * TILE_SIZE
+    plat_w = 18 * TILE_SIZE
+    plat_h = 3 * TILE_SIZE
+    pygame.draw.rect(surface, (34, 34, 40), (plat_x, plat_y, plat_w, plat_h))
+    for col in range(1, 19):
+        sx = OFFSET_X + col * TILE_SIZE
+        pygame.draw.line(surface, (24, 24, 28), (sx, plat_y), (sx, plat_y + plat_h), 1)
+    for row in (10, 11):
+        sy = OFFSET_Y + row * TILE_SIZE
+        pygame.draw.line(surface, (24, 24, 28), (plat_x, sy), (plat_x + plat_w, sy), 1)
+
+    # Perrongkant + säkerhetslinje längst ned på rad 11
+    edge_y = plat_y + plat_h
+    for sx in range(plat_x + 6, plat_x + plat_w - 6, 16):
+        pygame.draw.rect(surface, SILVER, (sx, edge_y - 8, 9, 2))
+    pygame.draw.rect(surface, (76, 76, 86), (plat_x, edge_y - 4, plat_w, 4))
+    pygame.draw.line(surface, SILVER, (plat_x, edge_y - 4), (plat_x + plat_w - 1, edge_y - 4), 1)
+    pygame.draw.rect(surface, (10, 10, 12), (plat_x - TILE_SIZE, edge_y, 20 * TILE_SIZE, 8))
+
+    # Spårbädd / makadam (rader 12–14, kolumner 0–19)
+    bed_x = OFFSET_X
+    bed_y = OFFSET_Y + 12 * TILE_SIZE + 8
+    bed_w = 20 * TILE_SIZE
+    bed_h = 3 * TILE_SIZE - 8
+    pygame.draw.rect(surface, (16, 16, 20), (bed_x, bed_y, bed_w, bed_h))
+    rng = random.Random(192502)
+    for _ in range(420):
+        gx = rng.randint(bed_x + 2, bed_x + bed_w - 3)
+        gy = rng.randint(bed_y + 2, bed_y + bed_h - 3)
+        shade = rng.choice((24, 28, 34, 42))
+        pygame.draw.rect(surface, (shade, shade, shade + 2), (gx, gy, 2, 2))
+
+    # Slipers + parallella stålräler
+    y_mid = OFFSET_Y + 13 * TILE_SIZE + TILE_SIZE // 2
+    y_r1 = y_mid - 16
+    y_r2 = y_mid + 16
+    for sx in range(bed_x + 4, bed_x + bed_w - 6, 14):
+        sleeper = pygame.Rect(sx, y_r1 - 10, 6, (y_r2 - y_r1) + 20)
+        pygame.draw.rect(surface, (36, 36, 40), sleeper)
+        pygame.draw.rect(surface, (22, 22, 26), sleeper, 1)
+    for ry in (y_r1, y_r2):
+        pygame.draw.line(surface, (10, 10, 12), (bed_x, ry + 2), (bed_x + bed_w, ry + 2), 2)
+        pygame.draw.line(surface, (118, 118, 128), (bed_x, ry), (bed_x + bed_w, ry), 3)
+        pygame.draw.line(surface, SILVER, (bed_x, ry - 1), (bed_x + bed_w, ry - 1), 1)
+
+    # Parkerat 1920-tals ånglok + koltender + passagerarvagn (högra delen av rälsen)
+    x_front = OFFSET_X + 9 * TILE_SIZE
+    x_end = OFFSET_X + 20 * TILE_SIZE
+
+    # Strålkastarkägla åt vänster längs tomma spåret
+    beam_surf = pygame.Surface((x_front - bed_x + 12, 76), pygame.SRCALPHA)
+    pygame.draw.polygon(
+        beam_surf,
+        (225, 225, 235, 32),
+        [(x_front - bed_x - 10, 38), (0, 6), (0, 70)],
+    )
+    pygame.draw.polygon(
+        beam_surf,
+        (240, 240, 248, 22),
+        [(x_front - bed_x - 10, 38), (40, 18), (40, 58)],
+    )
+    surface.blit(beam_surf, (bed_x, y_mid - 38))
+
+    # Slagskugga under tågsättet
+    pygame.draw.rect(surface, (8, 8, 10), (x_front - 14, y_mid - 22, x_end - x_front + 14, 52))
+
+    # Kofångare / plog framtill
+    plow = [(x_front - 18, y_mid), (x_front, y_mid - 16), (x_front, y_mid + 16)]
+    pygame.draw.polygon(surface, (34, 34, 40), plow)
+    pygame.draw.polygon(surface, SILVER, plow, 1)
+    for dy in (-9, -3, 3, 9):
+        pygame.draw.line(surface, (88, 88, 98), (x_front - 14, y_mid + dy // 3), (x_front - 1, y_mid + dy), 1)
+    pygame.draw.circle(surface, WHITE, (x_front - 3, y_mid), 3)
+
+    # Ånglok: nitad panna (x_front .. x_front + 96)
+    boiler = pygame.Rect(x_front, y_mid - 20, 96, 40)
+    pygame.draw.rect(surface, (32, 32, 38), boiler, border_radius=4)
+    pygame.draw.rect(surface, (52, 52, 60), (x_front + 4, y_mid - 12, 88, 24))
+    pygame.draw.rect(surface, (76, 76, 86), (x_front + 6, y_mid - 5, 84, 10))
+    pygame.draw.rect(surface, SILVER, boiler, 2, border_radius=4)
+    for bx in (x_front + 34, x_front + 50, x_front + 74):
+        pygame.draw.line(surface, (20, 20, 24), (bx, y_mid - 19), (bx, y_mid + 19), 2)
+    # Ångdom & skorsten
+    pygame.draw.circle(surface, (44, 44, 52), (x_front + 60, y_mid), 9)
+    pygame.draw.circle(surface, SILVER, (x_front + 60, y_mid), 9, 1)
+    pygame.draw.circle(surface, (18, 18, 22), (x_front + 24, y_mid), 8)
+    pygame.draw.circle(surface, SILVER, (x_front + 24, y_mid), 8, 2)
+    pygame.draw.circle(surface, (10, 10, 12), (x_front + 24, y_mid), 4)
+
+    # Förarhytt (x_front + 96 .. x_front + 140)
+    cab = pygame.Rect(x_front + 96, y_mid - 24, 44, 48)
+    pygame.draw.rect(surface, (40, 40, 48), cab)
+    pygame.draw.rect(surface, SILVER, cab, 2)
+    pygame.draw.rect(surface, (24, 24, 28), (x_front + 102, y_mid - 18, 32, 36))
+    pygame.draw.rect(surface, (165, 165, 178), (x_front + 106, y_mid - 23, 18, 3))
+    pygame.draw.rect(surface, (165, 165, 178), (x_front + 106, y_mid + 20, 18, 3))
+
+    # Koppel + koltender (x_front + 148 .. x_front + 216)
+    pygame.draw.rect(surface, SILVER, (x_front + 140, y_mid - 3, 8, 6))
+    tender = pygame.Rect(x_front + 148, y_mid - 22, 68, 44)
+    pygame.draw.rect(surface, (28, 28, 34), tender)
+    pygame.draw.rect(surface, SILVER, tender, 2)
+    coal = pygame.Rect(x_front + 154, y_mid - 16, 56, 32)
+    pygame.draw.rect(surface, (16, 16, 20), coal, border_radius=3)
+    for cx_c in range(coal.left + 4, coal.right - 4, 7):
+        for cy_c in range(coal.top + 4, coal.bottom - 4, 7):
+            c_shade = rng.choice((28, 38, 50))
+            pygame.draw.circle(surface, (c_shade, c_shade, c_shade + 2), (cx_c, cy_c), 2)
+
+    # Koppel + passagerarvagn (x_front + 224 .. x_end)
+    pygame.draw.rect(surface, SILVER, (x_front + 216, y_mid - 3, 8, 6))
+    car_w = max(40, x_end - (x_front + 224))
+    carriage = pygame.Rect(x_front + 224, y_mid - 24, car_w, 48)
+    pygame.draw.rect(surface, (36, 36, 44), carriage)
+    pygame.draw.rect(surface, SILVER, carriage, 2)
+    pygame.draw.rect(surface, (52, 52, 62), (carriage.left + 4, y_mid - 10, car_w - 8, 20))
+    pygame.draw.rect(surface, (72, 72, 82), (carriage.left + 4, y_mid - 10, car_w - 8, 20), 1)
+    for vx in range(carriage.left + 18, carriage.right - 12, 28):
+        pygame.draw.circle(surface, (26, 26, 32), (vx, y_mid), 4)
+        pygame.draw.circle(surface, SILVER, (vx, y_mid), 4, 1)
+    for wx in range(carriage.left + 10, carriage.right - 14, 18):
+        pygame.draw.rect(surface, (215, 215, 225), (wx, y_mid - 23, 10, 3))
+        pygame.draw.rect(surface, (215, 215, 225), (wx, y_mid + 20, 10, 3))
+
+
+def draw_lamppost_glow(surface, cx, cy):
+    glow = pygame.Surface((116, 116), pygame.SRCALPHA)
+    pygame.draw.circle(glow, (230, 230, 238, 16), (58, 58), 54)
+    pygame.draw.circle(glow, (240, 240, 245, 22), (58, 58), 36)
+    pygame.draw.circle(glow, (255, 255, 255, 34), (58, 58), 20)
+    surface.blit(glow, (cx - 58, cy - 58))
+
+
+def draw_lamppost_fixture(surface, cx, cy):
+    pygame.draw.ellipse(surface, (16, 16, 20), (cx - 7, cy + 8, 14, 6))
+    pygame.draw.rect(surface, (28, 28, 32), (cx - 4, cy + 5, 8, 5))
+    pygame.draw.line(surface, (22, 22, 26), (cx, cy + 6), (cx, cy - 11), 3)
+    pygame.draw.line(surface, SILVER, (cx - 1, cy + 4), (cx - 1, cy - 10), 1)
+    pygame.draw.line(surface, (74, 74, 82), (cx - 5, cy - 10), (cx + 5, cy - 10), 2)
+    pygame.draw.circle(surface, (160, 160, 170), (cx, cy - 12), 6)
+    pygame.draw.circle(surface, WHITE, (cx, cy - 12), 4)
+    pygame.draw.polygon(surface, (26, 26, 30), [(cx - 5, cy - 15), (cx + 5, cy - 15), (cx, cy - 20)])
+
+
+def draw_harbor_boat(surface, cx, cy, tick_ms):
+    bob = int(round(math.sin(tick_ms * 0.004) * 1.5))
+    by = cy + bob
+    # Diskreta vågringar runt skrovet
+    ripple_off = int((tick_ms // 450) % 2) * 2
+    pygame.draw.arc(surface, (58, 62, 76), (cx - 26 - ripple_off, by - 40, 52 + ripple_off * 2, 82), 0.3, math.pi - 0.3, 1)
+    pygame.draw.arc(surface, (46, 50, 62), (cx - 24, by - 46 - ripple_off, 48, 24), math.pi + 0.4, 2 * math.pi - 0.4, 1)
+    # Skrov
+    hull = [
+        (cx, by - 40),
+        (cx + 16, by - 20),
+        (cx + 18, by + 26),
+        (cx + 12, by + 36),
+        (cx - 12, by + 36),
+        (cx - 18, by + 26),
+        (cx - 16, by - 20),
+    ]
+    pygame.draw.polygon(surface, (26, 26, 30), hull)
+    pygame.draw.polygon(surface, SILVER, hull, 2)
+    # Däcksplankor
+    deck = [
+        (cx, by - 34),
+        (cx + 12, by - 18),
+        (cx + 13, by + 24),
+        (cx + 9, by + 31),
+        (cx - 9, by + 31),
+        (cx - 13, by + 24),
+        (cx - 12, by - 18),
+    ]
+    pygame.draw.polygon(surface, (44, 44, 46), deck)
+    for dy in range(-18, 28, 6):
+        pygame.draw.line(surface, (30, 30, 32), (cx - 11, by + dy), (cx + 11, by + dy), 1)
+    # Styrhytt + ventil
+    cabin = pygame.Rect(cx - 9, by - 14, 18, 20)
+    pygame.draw.rect(surface, (22, 22, 26), cabin)
+    pygame.draw.rect(surface, WHITE, cabin, 1)
+    pygame.draw.rect(surface, (68, 68, 74), (cx - 7, by - 12, 14, 7))
+    pygame.draw.circle(surface, WHITE, (cx, by - 1), 2)
+    # Smuggellådor i aktern
+    for lx in (cx - 9, cx + 2):
+        pygame.draw.rect(surface, (52, 52, 52), (lx, by + 13, 7, 7))
+        pygame.draw.rect(surface, SILVER, (lx, by + 13, 7, 7), 1)
+
+
+def draw_speakeasy_props(surface):
+    # "LÖNNKROGEN"-skylt på mittväggen i Kvarter 3
+    cx = OFFSET_X + int(9.5 * TILE_SIZE)
+    cy = OFFSET_Y + 5 * TILE_SIZE + TILE_SIZE // 2
+    rect = pygame.Rect(cx - 66, cy - 12, 132, 24)
+    pygame.draw.rect(surface, (14, 14, 18), rect)
+    pygame.draw.rect(surface, WHITE, rect, 2)
+    pygame.draw.rect(surface, SILVER, rect.inflate(-4, -4), 1)
+    txt = hud_font.render("LÖNNKROGEN", True, WHITE)
+    if txt.get_width() > rect.width - 14:
+        txt = pygame.transform.smoothscale(txt, (rect.width - 14, txt.get_height()))
+    surface.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
+
+
+def draw_crosswalk_and_manhole(surface):
+    for col in (3, 16):
+        x0 = OFFSET_X + col * TILE_SIZE + 4
+        for row in range(5, 10):
+            y0 = OFFSET_Y + row * TILE_SIZE + 6
+            pygame.draw.rect(surface, (44, 44, 52), (x0, y0, TILE_SIZE - 8, 10))
+            pygame.draw.rect(surface, (44, 44, 52), (x0, y0 + 18, TILE_SIZE - 8, 10))
+    mx = OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2
+    my = OFFSET_Y + 6 * TILE_SIZE + TILE_SIZE // 2
+    pygame.draw.circle(surface, (28, 28, 33), (mx, my), 15)
+    pygame.draw.circle(surface, (76, 76, 86), (mx, my), 15, 2)
+    pygame.draw.circle(surface, (56, 56, 64), (mx, my), 11, 1)
+    for dy in (-6, -2, 2, 6):
+        pygame.draw.line(surface, (16, 16, 20), (mx - 8, my + dy), (mx + 8, my + dy), 2)
+    pygame.draw.circle(surface, (72, 72, 82), (mx, my), 2)
+
+
+def draw_hotel_carpet(surface):
+    x0 = OFFSET_X + 7 * TILE_SIZE + 8
+    y0 = OFFSET_Y + 4 * TILE_SIZE
+    w = 6 * TILE_SIZE - 16
+    h = 10 * TILE_SIZE
+    c_rect = pygame.Rect(x0, y0, w, h)
+    pygame.draw.rect(surface, (34, 34, 40), c_rect)
+    pygame.draw.rect(surface, (92, 92, 102), c_rect, 2)
+    pygame.draw.rect(surface, (56, 56, 64), c_rect.inflate(-10, -10), 1)
+    for ry in range(y0 + 18, y0 + h - 18, 38):
+        cx = x0 + w // 2
+        pts = [(cx, ry - 9), (cx + 12, ry), (cx, ry + 9), (cx - 12, ry)]
+        pygame.draw.polygon(surface, (62, 62, 70), pts, 1)
+
+
+def draw_hotel_room_numbers(surface):
+    plaques = [
+        (5, 1, "201"), (5, 5, "202"), (5, 9, "203"),
+        (14, 1, "204"), (14, 5, "205"), (14, 9, "206"),
+    ]
+    for col, row, num in plaques:
+        cx = OFFSET_X + col * TILE_SIZE + TILE_SIZE // 2
+        cy = OFFSET_Y + row * TILE_SIZE + TILE_SIZE // 2
+        pr = pygame.Rect(cx - 15, cy - 8, 30, 16)
+        pygame.draw.rect(surface, (14, 14, 18), pr)
+        pygame.draw.rect(surface, SILVER, pr, 1)
+        ts = hud_font.render(num, True, WHITE)
+        if ts.get_width() > 26:
+            ts = pygame.transform.smoothscale(ts, (24, ts.get_height() - 2))
+        surface.blit(ts, (cx - ts.get_width() // 2, cy - ts.get_height() // 2))
+
+
+def draw_hotel_divan(surface, x, y, facing_right=True):
+    w, h = TILE_SIZE, TILE_SIZE * 2
+    pygame.draw.rect(surface, (10, 10, 14), (x + 2, y + 4, w - 4, h - 4))
+    body = pygame.Rect(x + 4, y + 4, w - 8, h - 8)
+    pygame.draw.rect(surface, (46, 46, 52), body)
+    pygame.draw.rect(surface, SILVER, body, 1)
+    # Ryggstöd mot yttre kanten + armstöd upptill/nedtill
+    back_x = body.left if facing_right else body.right - 7
+    pygame.draw.rect(surface, (68, 68, 76), (back_x, body.top, 7, body.height))
+    pygame.draw.rect(surface, WHITE, (back_x, body.top, 7, body.height), 1)
+    for ay in (body.top, body.bottom - 7):
+        pygame.draw.rect(surface, (62, 62, 70), (body.left, ay, body.width, 7))
+        pygame.draw.rect(surface, SILVER, (body.left, ay, body.width, 7), 1)
+    # Djuphäftade knappar i dynan
+    cx = body.centerx + (2 if facing_right else -2)
+    for ty in (body.top + 18, body.centery, body.bottom - 18):
+        pygame.draw.circle(surface, (26, 26, 30), (cx, ty), 2)
+        pygame.draw.circle(surface, SILVER, (cx, ty), 1)
+
+
+def draw_hotel_palm(surface, x, y):
+    cx = x + TILE_SIZE // 2
+    cy = y + TILE_SIZE // 2
+    pygame.draw.circle(surface, (12, 12, 16), (cx + 1, cy + 3), 13)
+    pygame.draw.circle(surface, (42, 42, 48), (cx, cy), 10)
+    pygame.draw.circle(surface, SILVER, (cx, cy), 10, 1)
+    for i in range(8):
+        ang = math.radians(i * 45 + 15)
+        r_len = 15 if i % 2 == 0 else 12
+        x1 = cx + math.cos(ang) * r_len
+        y1 = cy + math.sin(ang) * r_len
+        col = WHITE if i % 2 == 0 else SILVER
+        pygame.draw.line(surface, (24, 24, 28), (cx, cy), (x1, y1), 4)
+        pygame.draw.line(surface, col, (cx, cy), (x1, y1), 2)
+    pygame.draw.circle(surface, (28, 28, 34), (cx, cy), 3)
+
+
+def draw_deco_floor_medallion(surface, cx, cy):
+    prev_clip = surface.get_clip()
+    surface.set_clip(pygame.Rect(OFFSET_X + TILE_SIZE, OFFSET_Y + TILE_SIZE, 18 * TILE_SIZE, 13 * TILE_SIZE))
+    star_pts = []
+    for i in range(16):
+        ang = math.radians(i * 22.5 - 90)
+        rad = 144 if i % 2 == 0 else 56
+        star_pts.append((cx + math.cos(ang) * rad, cy + math.sin(ang) * rad))
+    pygame.draw.polygon(surface, (34, 34, 42), star_pts)
+    pygame.draw.polygon(surface, (76, 76, 88), star_pts, 1)
+    for r, col, w in (
+        (210, (56, 56, 66), 2),
+        (196, (78, 78, 90), 1),
+        (145, (56, 56, 66), 2),
+        (96, (72, 72, 84), 1),
+        (48, (56, 56, 66), 1),
+    ):
+        pygame.draw.circle(surface, col, (cx, cy), r, w)
+    for i in range(16):
+        ang = math.radians(i * 22.5)
+        r_out = 194 if i % 2 == 0 else 142
+        x1 = cx + math.cos(ang) * r_out
+        y1 = cy + math.sin(ang) * r_out
+        pygame.draw.line(surface, (48, 48, 56), (cx, cy), (x1, y1), 2 if i % 2 == 0 else 1)
+    surface.set_clip(prev_clip)
+
+
+def draw_distillery_props(surface):
+    # Tryckmätare på pannans nedre väggar + rörledning på ovankant
+    y_top = OFFSET_Y + 5 * TILE_SIZE + TILE_SIZE // 2
+    x0 = OFFSET_X + 7 * TILE_SIZE + 8
+    x1 = OFFSET_X + 12 * TILE_SIZE - 8
+    pygame.draw.line(surface, SILVER, (x0, y_top - 4), (x1, y_top - 4), 3)
+    pygame.draw.line(surface, WHITE, (x0, y_top - 5), (x1, y_top - 5), 1)
+    for gc in (8, 10):
+        gx = OFFSET_X + gc * TILE_SIZE + TILE_SIZE // 2
+        gy = OFFSET_Y + 9 * TILE_SIZE + TILE_SIZE // 2
+        pygame.draw.circle(surface, (16, 16, 20), (gx, gy), 11)
+        pygame.draw.circle(surface, SILVER, (gx, gy), 11, 2)
+        pygame.draw.circle(surface, WHITE, (gx, gy), 8)
+        pygame.draw.line(surface, BLACK, (gx, gy), (gx + 5, gy - 4), 2)
+        pygame.draw.circle(surface, BLACK, (gx, gy), 2)
+
+
+def draw_boss_emblem(surface, cx, cy):
+    pygame.draw.circle(surface, (20, 20, 24), (cx, cy), 78)
+    pygame.draw.circle(surface, (58, 58, 66), (cx, cy), 78, 2)
+    pygame.draw.circle(surface, (44, 44, 52), (cx, cy), 68, 1)
+    for i in range(12):
+        ang = math.radians(i * 30)
+        pygame.draw.line(surface, (36, 36, 42), (cx + math.cos(ang) * 52, cy + math.sin(ang) * 52),
+                         (cx + math.cos(ang) * 76, cy + math.sin(ang) * 76), 1)
+    t1 = render_deco_text("B.B.", sub_font, (86, 86, 96), letter_spacing=4)
+    t2 = hud_font.render("1925", True, (72, 72, 82))
+    surface.blit(t1, (cx - t1.get_width() // 2, cy - 18))
+    surface.blit(t2, (cx - t2.get_width() // 2, cy + 6))
+
+
+def draw_steam_puff(surface, cx, cy, tick_ms, seed=0):
+    puff_surf = pygame.Surface((48, 64), pygame.SRCALPHA)
+    t_base = (tick_ms * 0.025 + seed * 17.0) % 40.0
+    for k in range(4):
+        prog = ((t_base + k * 10.0) % 40.0) / 40.0
+        px = 24 + int(math.sin(prog * math.pi * 2 + seed + k) * 4)
+        py = int(56 - prog * 44)
+        rad = int(5 + prog * 8)
+        alpha = int(95 * (1.0 - prog))
+        if alpha > 0:
+            pygame.draw.circle(puff_surf, (220, 220, 232, alpha), (px, py), rad)
+    surface.blit(puff_surf, (cx - 24, cy - 56))
+
+
+LAST_LEVEL_EXTRAS = {"water_rects": [], "grate_rects": [], "crates": [], "barrels": [], "spills": [], "boats": [], "steam_vents": []}
 
 
 def build_level_geometry(level_num, boss_mode=False, loop_count=0):
     layout = BOSS_ARENA_MAP if boss_mode else LEVEL_MAPS[(level_num - 1) % len(LEVEL_MAPS)]
     walls, floor_tiles = [], []
+    water_rects, grate_rects, rail_rects, crates, barrels, spills, boats, steam_vents = [], [], [], [], [], [], [], []
     generators, coffees, money, keys_items, whiskies = [], [], [], [], []
     spawn_pos = (OFFSET_X + TILE_SIZE, OFFSET_Y + TILE_SIZE)
     boss_spawn = None
     exit_rect = None
     gen_tiles = set()
+    spill_tiles = set()
     free_tiles = []
 
     for row_idx, row in enumerate(layout):
@@ -3903,6 +4674,16 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
             y = OFFSET_Y + row_idx * TILE_SIZE
             if cell == "W":
                 walls.append(pygame.Rect(x, y, TILE_SIZE, TILE_SIZE))
+            elif cell == "~":
+                water_rects.append(pygame.Rect(x, y, TILE_SIZE, TILE_SIZE))
+            elif cell == "#":
+                grate_rects.append(pygame.Rect(x, y, TILE_SIZE, TILE_SIZE))
+            elif cell == "X":
+                crates.append([pygame.Rect(x, y, TILE_SIZE, TILE_SIZE), 2])
+            elif cell == "F":
+                barrels.append([pygame.Rect(x, y, TILE_SIZE, TILE_SIZE), 2])
+            elif cell == "=":
+                rail_rects.append(pygame.Rect(x, y, TILE_SIZE, TILE_SIZE))
             else:
                 floor_tiles.append((x, y))
                 if cell == "P":
@@ -3920,8 +4701,27 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
                     keys_items.append(pygame.Rect(x + 6, y + 6, 26, 26))
                 elif cell == "E":
                     exit_rect = pygame.Rect(x + 3, y + 3, 32, 32)
+                elif cell == "O":
+                    spills.append(pygame.Rect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8))
+                    spill_tiles.add((x, y))
                 elif cell == ".":
                     free_tiles.append((x, y))
+
+    if not boss_mode and level_num == 8:
+        furniture_tiles = {
+            (OFFSET_X + 7 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE),
+            (OFFSET_X + 7 * TILE_SIZE, OFFSET_Y + 8 * TILE_SIZE),
+            (OFFSET_X + 12 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE),
+            (OFFSET_X + 12 * TILE_SIZE, OFFSET_Y + 8 * TILE_SIZE),
+            (OFFSET_X + 7 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE),
+            (OFFSET_X + 12 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE),
+        }
+        free_tiles = [p for p in free_tiles if p not in furniture_tiles]
+        spill_tiles |= furniture_tiles
+        grate_rects.append(pygame.Rect(OFFSET_X + 7 * TILE_SIZE + 3, OFFSET_Y + 7 * TILE_SIZE + 3, TILE_SIZE - 6, TILE_SIZE * 2 - 6))
+        grate_rects.append(pygame.Rect(OFFSET_X + 12 * TILE_SIZE + 3, OFFSET_Y + 7 * TILE_SIZE + 3, TILE_SIZE - 6, TILE_SIZE * 2 - 6))
+        grate_rects.append(pygame.Rect(OFFSET_X + 7 * TILE_SIZE + 3, OFFSET_Y + 12 * TILE_SIZE + 3, TILE_SIZE - 6, TILE_SIZE - 6))
+        grate_rects.append(pygame.Rect(OFFSET_X + 12 * TILE_SIZE + 3, OFFSET_Y + 12 * TILE_SIZE + 3, TILE_SIZE - 6, TILE_SIZE - 6))
 
     if not boss_mode:
         exit_anchor = (exit_rect.x - 3, exit_rect.y - 3) if exit_rect else (WIDTH // 2, HEIGHT // 2)
@@ -3939,7 +4739,7 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
             exit_tile = (exit_rect.x - 3, exit_rect.y - 3) if exit_rect else None
             open_pool = [
                 pos for pos in floor_tiles
-                if pos != spawn_pos and pos != exit_tile and pos not in gen_tiles
+                if pos != spawn_pos and pos != exit_tile and pos not in gen_tiles and pos not in spill_tiles
             ]
             had_key = len(keys_items) > 0
             orig_coffees = len(coffees)
@@ -3981,12 +4781,81 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
         (OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + 2 * TILE_SIZE),
     ]
     has_key = False if boss_mode else (len(keys_items) == 0)
+    floor_tile = TILE_FLOOR if boss_mode else LEVEL_FLOOR_STYLES.get(level_num, TILE_FLOOR)
+    wall_tile = TILE_WALL_METAL if boss_mode else LEVEL_WALL_STYLES.get(level_num, TILE_WALL)
     level_bg = pygame.Surface((WIDTH, HEIGHT)).convert()
     level_bg.fill(BLACK)
     for pos in floor_tiles:
-        level_bg.blit(TILE_FLOOR, pos)
+        level_bg.blit(floor_tile, pos)
+    for cr_rect, _ in crates:
+        level_bg.blit(floor_tile, cr_rect.topleft)
+    for br_rect, _ in barrels:
+        level_bg.blit(floor_tile, br_rect.topleft)
+    for gr_rect in grate_rects:
+        level_bg.blit(floor_tile, gr_rect.topleft)
+        level_bg.blit(TILE_GRATE, gr_rect.topleft)
+    grate_rects.extend(rail_rects)
+    wall_coords = {(w.x, w.y) for w in walls}
+    lampposts = []
+    if not boss_mode:
+        lamp_map = {
+            1: [(5, 3), (12, 6), (8, 9)],
+            2: [(2, 2), (7, 10), (13, 10)],
+            4: [(5, 6), (13, 8)],
+            6: [(1, 5), (18, 4)],
+        }
+        for lc, lr in lamp_map.get(level_num, []):
+            lampposts.append((OFFSET_X + lc * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + lr * TILE_SIZE + TILE_SIZE // 2))
+        if level_num == 6:
+            boats.append((OFFSET_X + 7 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 2 * TILE_SIZE + TILE_SIZE // 2))
+
+    if not boss_mode and level_num == 2:
+        draw_station_platform_and_tracks(level_bg)
+        steam_vents.append((OFFSET_X + 9 * TILE_SIZE + 24, OFFSET_Y + 13 * TILE_SIZE + TILE_SIZE // 2))
+    for lx, ly in lampposts:
+        draw_lamppost_glow(level_bg, lx, ly)
+    if boss_mode:
+        draw_boss_emblem(level_bg, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + int(7.5 * TILE_SIZE))
+    elif level_num == 4:
+        draw_crosswalk_and_manhole(level_bg)
+        steam_vents.append((OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 6 * TILE_SIZE + TILE_SIZE // 2))
+    elif level_num == 8:
+        draw_hotel_carpet(level_bg)
+    elif level_num == 9:
+        draw_deco_floor_medallion(level_bg, OFFSET_X + int(9.5 * TILE_SIZE), OFFSET_Y + int(7.5 * TILE_SIZE))
+
     for w in walls:
-        level_bg.blit(TILE_WALL, w.topleft)
+        if (w.x, w.bottom) not in wall_coords:
+            level_bg.blit(WALL_SHADOW_STRIP, (w.x, w.bottom))
+    for w in walls:
+        level_bg.blit(wall_tile, w.topleft)
+    for lx, ly in lampposts:
+        draw_lamppost_fixture(level_bg, lx, ly)
+    if not boss_mode:
+        if level_num == 2:
+            draw_station_clock(level_bg, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2)
+            draw_train_sign(level_bg, OFFSET_X + int(9.5 * TILE_SIZE), OFFSET_Y + 8 * TILE_SIZE + TILE_SIZE // 2)
+        elif level_num == 3:
+            draw_speakeasy_props(level_bg)
+        elif level_num == 8:
+            draw_hotel_room_numbers(level_bg)
+            draw_hotel_divan(level_bg, OFFSET_X + 7 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE, facing_right=True)
+            draw_hotel_divan(level_bg, OFFSET_X + 12 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE, facing_right=False)
+            draw_hotel_palm(level_bg, OFFSET_X + 7 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE)
+            draw_hotel_palm(level_bg, OFFSET_X + 12 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE)
+        elif level_num == 10:
+            draw_distillery_props(level_bg)
+            steam_vents.append((OFFSET_X + 8 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 5 * TILE_SIZE + TILE_SIZE // 2))
+            steam_vents.append((OFFSET_X + 10 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 5 * TILE_SIZE + TILE_SIZE // 2))
+            steam_vents.append((OFFSET_X + 7 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 7 * TILE_SIZE + TILE_SIZE // 2))
+            steam_vents.append((OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 7 * TILE_SIZE + TILE_SIZE // 2))
+    LAST_LEVEL_EXTRAS["water_rects"] = water_rects
+    LAST_LEVEL_EXTRAS["grate_rects"] = grate_rects
+    LAST_LEVEL_EXTRAS["crates"] = crates
+    LAST_LEVEL_EXTRAS["barrels"] = barrels
+    LAST_LEVEL_EXTRAS["spills"] = spills
+    LAST_LEVEL_EXTRAS["boats"] = boats
+    LAST_LEVEL_EXTRAS["steam_vents"] = steam_vents
     return spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg
 
 # --- HUVUDLOOP FÖR SPEL (STÖDER BÅDE HOST & KLIENT + HOST MIGRATION) ---
@@ -3998,6 +4867,19 @@ def play_game(net: LanSessionManager, start_boss=False):
         return float(game_settings.get("difficulty_scale", 1.0)) * (1.0 + loop_count * float(game_settings.get("loop_step", 0.20)))
 
     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=is_boss_level, loop_count=loop_count)
+    water_rects, grate_rects, rail_rects, crates, barrels, spills, boats, steam_vents = [], [], [], [], [], [], [], []
+
+    def sync_level_extras():
+        nonlocal water_rects, grate_rects, crates, barrels, spills, boats, steam_vents
+        water_rects = list(LAST_LEVEL_EXTRAS["water_rects"])
+        grate_rects = list(LAST_LEVEL_EXTRAS["grate_rects"])
+        crates = [[cr_r.copy(), hp] for cr_r, hp in LAST_LEVEL_EXTRAS["crates"]]
+        barrels = [[br_r.copy(), hp] for br_r, hp in LAST_LEVEL_EXTRAS["barrels"]]
+        spills = [sp_r.copy() for sp_r in LAST_LEVEL_EXTRAS["spills"]]
+        boats = list(LAST_LEVEL_EXTRAS["boats"])
+        steam_vents = list(LAST_LEVEL_EXTRAS["steam_vents"])
+
+    sync_level_extras()
     enemies, bullets, hit_sparks = [], [], []
     molotovs, fire_pools = [], []
     boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff()) if (is_boss_level and boss_spawn) else None
@@ -4015,15 +4897,28 @@ def play_game(net: LanSessionManager, start_boss=False):
 
     level_banner_timer = 95
     banner_text = "BARON BRÄNNVIN" if is_boss_level else f"KVARTER {level} - {get_level_name(level)}"
+    banner_subtitle = BOSS_STORY_SUBTITLE if is_boss_level else get_level_subtitle(level)
     pulse_timer = 0
     low_hp_timer = 0
     state_sync_timer = 0
     last_known_score = 0
     last_known_level = 1
+    shake_timer = 0.0
+    shake_mag = 0.0
+    shake_buf = pygame.Surface((WIDTH, HEIGHT)).convert()
+    combo_count = 0
+    combo_timer = 0.0
+    floating_texts = []
 
-    def trigger_banner(text, duration=90):
-        nonlocal banner_text, level_banner_timer
+    def trigger_shake(frames, mag=3.0):
+        nonlocal shake_timer, shake_mag
+        shake_timer = max(shake_timer, float(frames))
+        shake_mag = max(shake_mag, float(mag))
+
+    def trigger_banner(text, duration=90, subtitle=""):
+        nonlocal banner_text, banner_subtitle, level_banner_timer
         banner_text = text
+        banner_subtitle = subtitle
         level_banner_timer = duration
 
     while True:
@@ -4099,6 +4994,8 @@ def play_game(net: LanSessionManager, start_boss=False):
                     peer_inputs.pop(cid, None)
 
             # 3. Uppdatera samtliga spelare
+            move_walls = walls + water_rects + grate_rects + [cr[0] for cr in crates] + [br[0] for br in barrels]
+            player_move_walls = move_walls + [gen.rect for gen in generators]
             for cid, p in list(players.items()):
                 if cid == net.client_id:
                     p_dx, p_dy, p_shoot = dx, dy, want_shoot
@@ -4106,7 +5003,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                     inp = peer_inputs.get(cid, {"dx": 0, "dy": 0, "shoot": False})
                     p_dx, p_dy, p_shoot = inp["dx"], inp["dy"], inp["shoot"]
 
-                p.move_with_input(p_dx, p_dy, walls, dt_scale)
+                p.move_with_input(p_dx, p_dy, player_move_walls, dt_scale)
                 if p_shoot and p.shoot_cooldown == 0:
                     dlen = math.hypot(p.dir[0], p.dir[1]) or 1
                     nx, ny = p.dir[0] / dlen, p.dir[1] / dlen
@@ -4139,6 +5036,13 @@ def play_game(net: LanSessionManager, start_boss=False):
                             enemies.remove(e)
                             if b.owner_id in players:
                                 players[b.owner_id].score += 10
+                                if b.owner_id == net.client_id:
+                                    combo_count += 1
+                                    combo_timer = 150.0
+                                    if combo_count >= 2:
+                                        bonus = min(3, combo_count - 1) * 25
+                                        players[b.owner_id].score += bonus
+                                        floating_texts.append([float(e.rect.centerx), float(e.rect.top - 6), f"{combo_count}x +${bonus}", 42.0])
                         else:
                             e.hit_flash = 5.0
                         sfx.play("hit")
@@ -4179,6 +5083,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                                 e.fleeing = True
                             for offx, offy in ((-18, -14), (18, -10), (-12, 16), (16, 14), (0, 0)):
                                 hit_sparks.append([bx + offx, by + offy, 7])
+                            trigger_shake(26, 5.0)
                             trigger_banner("BARON BRÄNNVIN BESEGRAD! +$2000", 140)
                         bullets.remove(b)
                         continue
@@ -4212,18 +5117,77 @@ def play_game(net: LanSessionManager, start_boss=False):
                         sfx.play("glass")
                         pending_sfx.append("glass")
                         hit_sparks.append([wk.centerx, wk.centery, 5])
+                        trigger_shake(10, 3.0)
                         fire_pools.append(FirePool(wk.centerx, wk.centery, radius=TILE_SIZE, duration=210.0, monochrome=True))
+                        if len(fire_pools) > 6:
+                            fire_pools.pop(0)
+                        if b in bullets: bullets.remove(b)
+                        break
+                if b not in bullets:
+                    continue
+                for cr in crates[:]:
+                    if b.rect.colliderect(cr[0]) or bool(cr[0].clipline(seg)):
+                        cr[1] -= 1
+                        hit_sparks.append([cr[0].centerx, cr[0].centery, 5])
+                        pending_fx.append([cr[0].centerx, cr[0].centery])
+                        if cr[1] <= 0:
+                            crates.remove(cr)
+                            sfx.play("boom")
+                            pending_sfx.append("boom")
+                            trigger_shake(7, 2.0)
+                        else:
+                            sfx.play("hit")
+                            pending_sfx.append("hit")
+                        if b in bullets: bullets.remove(b)
+                        break
+                if b not in bullets:
+                    continue
+                for br in barrels[:]:
+                    if b.rect.colliderect(br[0]) or bool(br[0].clipline(seg)):
+                        br[1] -= 1
+                        hit_sparks.append([br[0].centerx, br[0].centery, 5])
+                        pending_fx.append([br[0].centerx, br[0].centery])
+                        if br[1] <= 0:
+                            barrels.remove(br)
+                            spills.append(pygame.Rect(br[0].x + 4, br[0].y + 4, TILE_SIZE - 8, TILE_SIZE - 8))
+                            sfx.play("boom")
+                            pending_sfx.append("boom")
+                            trigger_shake(7, 2.0)
+                        else:
+                            sfx.play("hit")
+                            pending_sfx.append("hit")
+                        if b in bullets: bullets.remove(b)
+                        break
+                if b not in bullets:
+                    continue
+                for sp in spills[:]:
+                    if b.rect.colliderect(sp) or bool(sp.clipline(seg)):
+                        spills.remove(sp)
+                        sfx.play("glass")
+                        pending_sfx.append("glass")
+                        hit_sparks.append([sp.centerx, sp.centery, 5])
+                        trigger_shake(8, 2.5)
+                        fire_pools.append(FirePool(sp.centerx, sp.centery, radius=TILE_SIZE, duration=210.0, monochrome=True))
                         if len(fire_pools) > 6:
                             fire_pools.pop(0)
                         if b in bullets: bullets.remove(b)
                         break
 
             # 5. Uppdatera generatorer, boss, molotovs, eld & fiender
+            if combo_timer > 0:
+                combo_timer -= dt_scale
+                if combo_timer <= 0:
+                    combo_count = 0
+            for ft in floating_texts[:]:
+                ft[1] -= 0.55 * dt_scale
+                ft[3] -= dt_scale
+                if ft[3] <= 0:
+                    floating_texts.remove(ft)
             cur_diff = eff_diff()
             for g in generators:
                 g.update(enemies, eff_diff=cur_diff)
             if boss is not None:
-                boss.update_boss(players, walls, molotovs, dt_scale)
+                boss.update_boss(players, move_walls, molotovs, dt_scale)
                 boss_coffee_timer -= dt_scale
                 if boss_coffee_timer <= 0:
                     boss_coffee_timer = 720.0
@@ -4247,6 +5211,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                     molotovs.remove(mol)
                     sfx.play("glass")
                     pending_sfx.append("glass")
+                    trigger_shake(12, 3.5)
                     fire_pools.append(FirePool(mol.tx, mol.ty, radius=38, duration=270.0))
                     if len(fire_pools) > 6:
                         fire_pools.pop(0)
@@ -4255,6 +5220,8 @@ def play_game(net: LanSessionManager, start_boss=False):
                             p.health -= 30.0 * cur_diff
                             p.hurt_timer = 16.0
                             sfx.play("hurt")
+                            if p is players.get(net.client_id):
+                                trigger_shake(10, 3.5)
 
             for fp in fire_pools[:]:
                 if not fp.update(dt_scale):
@@ -4274,7 +5241,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                         e.hp -= 0.035 * dt_scale
 
             for e in enemies:
-                e.update(players, walls, dt_scale)
+                e.update(players, move_walls, dt_scale)
                 if e.fleeing:
                     continue
                 for p in players.values():
@@ -4299,12 +5266,15 @@ def play_game(net: LanSessionManager, start_boss=False):
                     if p.rect.colliderect(c):
                         coffees.remove(c)
                         p.health = min(999, p.health + 100)
+                        p.coffee_boost_timer = 60.0
+                        floating_texts.append([float(c.centerx), float(c.top - 4), "+100  KOFFEIN!", 40.0])
                         sfx.play("coffee")
                         pending_sfx.append("coffee")
                 for m in money[:]:
                     if p.rect.colliderect(m):
                         money.remove(m)
-                        p.score += 100
+                        p.score += 250
+                        floating_texts.append([float(m.centerx), float(m.top - 4), "+$250", 36.0])
                         sfx.play("coin")
                         pending_sfx.append("coin")
                 for wk in whiskies[:]:
@@ -4315,7 +5285,8 @@ def play_game(net: LanSessionManager, start_boss=False):
                         p.drunk_timer = float(game_settings.get("whisky_drunk_sec", 2.0)) * 60.0
                         sfx.play("whisky")
                         pending_sfx.append("whisky")
-                        trigger_banner("SMUGGELSPRIT! YRS...", 65)
+                        if p is players.get(net.client_id):
+                            trigger_shake(9, 2.5)
                 for k in keys_items[:]:
                     if p.rect.colliderect(k):
                         keys_items.remove(k)
@@ -4339,12 +5310,13 @@ def play_game(net: LanSessionManager, start_boss=False):
                     level = 1
                     is_boss_level = False
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
+                    sync_level_extras()
                     enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("level_up")
                     pending_sfx.append("level_up")
-                    trigger_banner(f"OMGÅNG {loop_count + 1} - KVARTER 1", 95)
+                    trigger_banner(f"OMGÅNG {loop_count + 1} - KVARTER 1", 95, subtitle=get_level_subtitle(1))
 
             elif (not is_boss_level) and exit_rect and has_key and any(p.rect.colliderect(exit_rect) for p in players.values()):
                 for p in players.values():
@@ -4352,6 +5324,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                 if level >= len(LEVEL_MAPS):
                     is_boss_level = True
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=True, loop_count=loop_count)
+                    sync_level_extras()
                     enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
                     boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff()) if boss_spawn else None
                     boss_coffee_timer = 480.0
@@ -4359,16 +5332,17 @@ def play_game(net: LanSessionManager, start_boss=False):
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("whistle")
                     pending_sfx.append("whistle")
-                    trigger_banner("BARON BRÄNNVIN", 100)
+                    trigger_banner("BARON BRÄNNVIN", 100, subtitle=BOSS_STORY_SUBTITLE)
                 else:
                     level += 1
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
+                    sync_level_extras()
                     enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("level_up")
                     pending_sfx.append("level_up")
-                    trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90)
+                    trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90, subtitle=get_level_subtitle(level))
 
             # 8. Ta bort utslagna spelare (om lokal spelare dör -> Game Over, Hosten migreras automatiskt till kvarvarande!)
             dead_ids = [cid for cid, p in players.items() if p.health <= 0]
@@ -4379,7 +5353,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                     frozen = screen.copy()
                     if show_death_overlay(frozen, my_p.score, level) == "QUIT":
                         return "QUIT"
-                    return show_game_over_screen(my_p.score, level, play_death_sfx=False)
+                    return show_game_over_screen(my_p.score, level, play_death_sfx=False, round_num=loop_count + 1)
                 else:
                     players.pop(cid, None)
                     net.peers.pop(cid, None)
@@ -4480,8 +5454,9 @@ def play_game(net: LanSessionManager, start_boss=False):
                         if new_lvl != level:
                             level = new_lvl
                             spawn_pos, walls, floor_tiles, _, _, _, _, _, exit_rect, _, _, _, level_bg = build_level_geometry(level)
+                            sync_level_extras()
                             hit_sparks = []
-                            trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90)
+                            trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90, subtitle=get_level_subtitle(level))
 
                         has_key = pkt.get("hasKey", has_key)
                         for s_name in pkt.get("sfx", []):
@@ -4510,7 +5485,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                             frozen = screen.copy()
                             if show_death_overlay(frozen, last_known_score, last_known_level) == "QUIT":
                                 return "QUIT"
-                            return show_game_over_screen(last_known_score, last_known_level, play_death_sfx=False)
+                            return show_game_over_screen(last_known_score, last_known_level, play_death_sfx=False, round_num=loop_count + 1)
 
                         # Återskapa fiender, generatorer, kulor och föremål
                         enemies = []
@@ -4582,6 +5557,18 @@ def play_game(net: LanSessionManager, start_boss=False):
                 sfx.play("low_hp")
 
         screen.blit(level_bg, (0, 0))
+        now_draw_ms = pygame.time.get_ticks()
+        water_frame = TILE_WATER_FRAMES[(now_draw_ms // 450) % 2]
+        for wr in water_rects:
+            screen.blit(water_frame, wr.topleft)
+        for bx, by in boats:
+            draw_harbor_boat(screen, bx, by, now_draw_ms)
+        for sp in spills:
+            screen.blit(TILE_SPILL, (sp.x - 4, sp.y - 4))
+        for cr_rect, cr_hp in crates:
+            screen.blit(TILE_CRATE if cr_hp >= 2 else TILE_CRATE_CRACKED, cr_rect.topleft)
+        for br_rect, br_hp in barrels:
+            screen.blit(TILE_BARREL if br_hp >= 2 else TILE_BARREL_CRACKED, br_rect.topleft)
 
         my_hurt = bool(my_player and my_player.hurt_timer > 0)
         hurt_pulse = my_hurt and ((pygame.time.get_ticks() // 90) % 2 == 0)
@@ -4591,7 +5578,9 @@ def play_game(net: LanSessionManager, start_boss=False):
         pygame.draw.rect(screen, WHITE if hurt_pulse else SILVER, hud_rect, 2 if hurt_pulse else 1)
 
         lvl_name = get_level_name(level)
-        hud_left_str = "BARON BRÄNNVIN" if is_boss_level else f"KV.{level} {lvl_name}"
+        round_num = loop_count + 1
+        round_prefix = f"R{round_num} " if round_num >= 2 else ""
+        hud_left_str = f"{round_prefix}BARON BRÄNNVIN" if is_boss_level else f"{round_prefix}KV.{level} {lvl_name}"
         kv_txt = hud_font.render(hud_left_str, True, SILVER)
 
         my_hp = int(my_player.health) if my_player else 0
@@ -4620,7 +5609,7 @@ def play_game(net: LanSessionManager, start_boss=False):
 
         left_limit = drunk_x - 10 if my_drunk else liv_x - 12
         if hud_rect.left + 10 + kv_txt.get_width() > left_limit:
-            kv_txt = hud_font.render("BOSS" if is_boss_level else f"KV.{level}", True, SILVER)
+            kv_txt = hud_font.render(f"{round_prefix}BOSS" if is_boss_level else f"{round_prefix}KV.{level}", True, SILVER)
 
         screen.blit(kv_txt, (hud_rect.left + 10, 21))
         if my_drunk and drunk_txt is not None:
@@ -4646,6 +5635,8 @@ def play_game(net: LanSessionManager, start_boss=False):
 
         for fp in fire_pools:
             fp.draw(screen)
+        for s_idx, (sx, sy) in enumerate(steam_vents):
+            draw_steam_puff(screen, sx, sy, now_draw_ms, seed=s_idx)
         for c in coffees:
             screen.blit(SPRITE_COFFEE, c.topleft)
         for wk in whiskies:
@@ -4678,6 +5669,33 @@ def play_game(net: LanSessionManager, start_boss=False):
 
         for cid, p in players.items():
             p.draw(screen, is_local=(cid == net.client_id), show_tag=(len(players) > 1))
+            if p.drunk_timer > 0:
+                wob_x = int(math.sin(now_draw_ms * 0.018) * 3)
+                hick_s = hud_font.render("*HICK!*", True, WHITE)
+                bw, bh = hick_s.get_width() + 10, hick_s.get_height() + 6
+                bx = max(OFFSET_X + 2, min(OFFSET_X + 20 * TILE_SIZE - bw - 2, p.rect.centerx - bw // 2 + wob_x))
+                by = max(OFFSET_Y + 2, p.rect.top - bh - 6)
+                b_rect = pygame.Rect(bx, by, bw, bh)
+                pygame.draw.rect(screen, BLACK, b_rect)
+                pygame.draw.rect(screen, WHITE, b_rect, 1)
+                pygame.draw.polygon(screen, BLACK, [(bx + bw // 2 - 3, by + bh), (bx + bw // 2 + 3, by + bh), (bx + bw // 2, by + bh + 4)])
+                pygame.draw.line(screen, WHITE, (bx + bw // 2 - 3, by + bh), (bx + bw // 2, by + bh + 4), 1)
+                pygame.draw.line(screen, WHITE, (bx + bw // 2 + 3, by + bh), (bx + bw // 2, by + bh + 4), 1)
+                screen.blit(hick_s, (bx + 5, by + 3))
+
+        for fx_x, fx_y, fx_txt, _ in floating_texts:
+            sh = hud_font.render(fx_txt, True, BLACK)
+            fg = hud_font.render(fx_txt, True, WHITE)
+            tx = int(fx_x) - fg.get_width() // 2
+            ty = int(fx_y) - fg.get_height() // 2
+            screen.blit(sh, (tx + 1, ty + 1))
+            screen.blit(fg, (tx, ty))
+
+        if my_drunk:
+            wob = int(math.sin(now_draw_ms * 0.02) * 3)
+            pf_rect = pygame.Rect(OFFSET_X + wob, OFFSET_Y, 20 * TILE_SIZE, 15 * TILE_SIZE)
+            pygame.draw.rect(screen, SILVER, pf_rect, 2)
+            pygame.draw.rect(screen, DARK_GRAY, pf_rect.inflate(-6, -6), 1)
 
         if my_hurt:
             screen.blit(HURT_VIGNETTE_STRONG if hurt_pulse else HURT_VIGNETTE_SOFT, (0, 0))
@@ -4705,10 +5723,30 @@ def play_game(net: LanSessionManager, start_boss=False):
             banner = render_deco_text(banner_text, banner_font, WHITE, letter_spacing=5)
             if banner.get_width() > WIDTH - 90:
                 banner = render_deco_text(banner_text, sub_font, WHITE, letter_spacing=2)
-            bg = pygame.Rect(WIDTH // 2 - banner.get_width() // 2 - 25, HEIGHT // 2 - 30, banner.get_width() + 50, 60)
-            pygame.draw.rect(screen, BLACK, bg)
-            pygame.draw.rect(screen, SILVER, bg, 2)
-            screen.blit(banner, (WIDTH // 2 - banner.get_width() // 2, HEIGHT // 2 - banner.get_height() // 2))
+            if banner_subtitle:
+                sub_s = hud_font.render(banner_subtitle, True, SILVER)
+                box_w = max(banner.get_width(), sub_s.get_width()) + 50
+                bg = pygame.Rect(WIDTH // 2 - box_w // 2, HEIGHT // 2 - 40, box_w, 80)
+                pygame.draw.rect(screen, BLACK, bg)
+                pygame.draw.rect(screen, SILVER, bg, 2)
+                screen.blit(banner, (WIDTH // 2 - banner.get_width() // 2, bg.top + 14))
+                screen.blit(sub_s, (WIDTH // 2 - sub_s.get_width() // 2, bg.bottom - sub_s.get_height() - 12))
+            else:
+                bg = pygame.Rect(WIDTH // 2 - banner.get_width() // 2 - 25, HEIGHT // 2 - 30, banner.get_width() + 50, 60)
+                pygame.draw.rect(screen, BLACK, bg)
+                pygame.draw.rect(screen, SILVER, bg, 2)
+                screen.blit(banner, (WIDTH // 2 - banner.get_width() // 2, HEIGHT // 2 - banner.get_height() // 2))
+
+        if shake_timer > 0:
+            shake_timer = max(0.0, shake_timer - dt_scale)
+            mag = max(1, int(round(shake_mag)))
+            sx = random.randint(-mag, mag)
+            sy = random.randint(-mag, mag)
+            shake_buf.blit(screen, (0, 0))
+            screen.fill(BLACK)
+            screen.blit(shake_buf, (sx, sy))
+        else:
+            shake_mag = 0.0
 
         draw_film_grain(screen)
         present_frame()
