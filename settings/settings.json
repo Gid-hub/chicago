@@ -1,6 +1,6 @@
 {
-  "music_enabled": true,
-  "sfx_level": "NORMAL",
+  "music_level": "NORMAL",
+  "sfx_level": "AV",
   "film_grain": true,
   "scale_mode": "ANPASSA",
   "difficulty_scale": 1.0,

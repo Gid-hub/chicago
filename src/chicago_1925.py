@@ -284,6 +284,7 @@ class SoundBank:
         self.music_channel = None
         self.music_muted = False
         self.music_volume = 0.34
+        self.music_scale = 1.0
         self.sfx_volume = 0.70
         self.last_scream_time = 0.0
         try:
@@ -748,23 +749,34 @@ class SoundBank:
             for snd in v_list:
                 snd.set_volume(self.sfx_volume)
 
+    def _effective_music_volume(self):
+        if self.music_muted or self.music_scale <= 0.0:
+            return 0.0
+        return min(1.0, self.music_volume * self.music_scale)
+
     def start_music(self, volume=0.34):
         self.music_volume = volume
         if not self.enabled or not self.music_sound or not self.music_channel:
             return
         if not self.music_channel.get_busy():
             self.music_channel.play(self.music_sound, loops=-1)
-        self.music_channel.set_volume(0.0 if self.music_muted else volume)
+        self.music_channel.set_volume(self._effective_music_volume())
 
     def set_music_volume(self, volume):
         self.music_volume = volume
         if self.enabled and self.music_channel:
-            self.music_channel.set_volume(0.0 if self.music_muted else volume)
+            self.music_channel.set_volume(self._effective_music_volume())
 
     def set_music_enabled(self, enabled):
         self.music_muted = not bool(enabled)
         if self.enabled and self.music_channel:
-            self.music_channel.set_volume(0.0 if self.music_muted else self.music_volume)
+            self.music_channel.set_volume(self._effective_music_volume())
+
+    def set_music_scale(self, scale):
+        self.music_scale = max(0.0, float(scale))
+        self.music_muted = self.music_scale <= 0.0
+        if self.enabled and self.music_channel:
+            self.music_channel.set_volume(self._effective_music_volume())
 
     def toggle_music(self):
         self.set_music_enabled(self.music_muted)
@@ -810,6 +822,8 @@ FONT_FILE = os.path.join(ASSETS_DIR, "Limelight-Regular.ttf")
 HIGHSCORE_FILE = os.path.join(DATA_DIR, "highscores.json")
 SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
 
+MUSIC_VOLUME_STEPS = [("AV", 0.0), ("LÅG", 0.45), ("NORMAL", 1.0), ("HÖG", 1.55)]
+MUSIC_VOLUME_MAP = dict(MUSIC_VOLUME_STEPS)
 SFX_VOLUME_STEPS = [("AV", 0.0), ("LÅG", 0.35), ("NORMAL", 0.70), ("HÖG", 1.0)]
 SFX_VOLUME_MAP = dict(SFX_VOLUME_STEPS)
 DIFFICULTY_STEPS = [("0.75x", 0.75), ("1.0x", 1.0), ("1.25x", 1.25), ("1.5x", 1.5)]
@@ -823,7 +837,7 @@ LOOP_STEP_VALUES = [v for _, v in LOOP_STEP_OPTIONS]
 DRUNK_DURATION_STEPS = [("1.0s", 1.0), ("2.0s", 2.0), ("3.0s", 3.0), ("4.0s", 4.0)]
 DRUNK_DURATION_VALUES = [v for _, v in DRUNK_DURATION_STEPS]
 DEFAULT_SETTINGS = {
-    "music_enabled": True,
+    "music_level": "NORMAL",
     "sfx_level": "NORMAL",
     "film_grain": True,
     "scale_mode": "ANPASSA",
@@ -843,8 +857,10 @@ def load_settings():
             with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                if isinstance(data.get("music_enabled"), bool):
-                    cfg["music_enabled"] = data["music_enabled"]
+                if data.get("music_level") in MUSIC_VOLUME_MAP:
+                    cfg["music_level"] = data["music_level"]
+                elif isinstance(data.get("music_enabled"), bool):
+                    cfg["music_level"] = "NORMAL" if data["music_enabled"] else "AV"
                 if data.get("sfx_level") in SFX_VOLUME_MAP:
                     cfg["sfx_level"] = data["sfx_level"]
                 if isinstance(data.get("film_grain"), bool):
@@ -873,7 +889,7 @@ def save_settings(settings_dict):
     loop_val = settings_dict.get("loop_step", 0.20)
     drunk_val = settings_dict.get("whisky_drunk_sec", 2.0)
     clean = {
-        "music_enabled": bool(settings_dict.get("music_enabled", True)),
+        "music_level": settings_dict.get("music_level") if settings_dict.get("music_level") in MUSIC_VOLUME_MAP else "NORMAL",
         "sfx_level": settings_dict.get("sfx_level") if settings_dict.get("sfx_level") in SFX_VOLUME_MAP else "NORMAL",
         "film_grain": bool(settings_dict.get("film_grain", True)),
         "scale_mode": settings_dict.get("scale_mode") if settings_dict.get("scale_mode") in SCALE_MODES else "ANPASSA",
@@ -894,10 +910,35 @@ def save_settings(settings_dict):
     return clean
 
 
+_last_nonzero_music_level = "NORMAL"
+
+
 def apply_settings(settings_dict):
-    sfx.set_music_enabled(settings_dict.get("music_enabled", True))
+    global _last_nonzero_music_level
+    music_lvl = settings_dict.get("music_level", "NORMAL")
+    if music_lvl not in MUSIC_VOLUME_MAP:
+        music_lvl = "NORMAL"
+    if music_lvl != "AV":
+        _last_nonzero_music_level = music_lvl
+    sfx.set_music_scale(MUSIC_VOLUME_MAP.get(music_lvl, 1.0))
     sfx_lvl = settings_dict.get("sfx_level", "NORMAL")
     sfx.set_sfx_volume(SFX_VOLUME_MAP.get(sfx_lvl, 0.70))
+
+
+def toggle_music_hotkey():
+    global _last_nonzero_music_level
+    cur = game_settings.get("music_level", "NORMAL")
+    if cur == "AV":
+        game_settings["music_level"] = (
+            _last_nonzero_music_level
+            if _last_nonzero_music_level in MUSIC_VOLUME_MAP and _last_nonzero_music_level != "AV"
+            else "NORMAL"
+        )
+    else:
+        _last_nonzero_music_level = cur
+        game_settings["music_level"] = "AV"
+    apply_settings(game_settings)
+    save_settings(game_settings)
 
 
 game_settings = load_settings()
@@ -1480,6 +1521,18 @@ def render_deco_text(text, font, color, letter_spacing=4):
         x += c_surf.get_width() + letter_spacing
     return surf
 
+
+def blit_aligned_text(surface, font, text, color, x, y, right_align=False):
+    surf = font.render(text, True, color)
+    font_ascent = font.get_ascent()
+    overhang = 0
+    for m in font.metrics(text):
+        if m is not None and m[3] > font_ascent:
+            overhang = max(overhang, m[3] - font_ascent)
+    draw_x = (x - surf.get_width()) if right_align else x
+    surface.blit(surf, (draw_x, y - overhang))
+    return surf
+
 title_font = get_font(44)
 banner_font = get_font(30)
 lobby_font = get_font(28)
@@ -1571,13 +1624,29 @@ def draw_deco_frame(surface, rect, double=True):
     draw_deco_corner(surface, rect.right, rect.bottom, -1, -1)
 
 def draw_sunburst(surface, center_x, center_y, radius):
-    for i in range(16):
-        angle = math.radians(180 + (180 / 15) * i)
-        color = DARK_GRAY if i % 2 == 0 else (22, 22, 26)
+    num_wedges = 16
+    for i in range(num_wedges):
+        a0 = math.radians(180 + (180 / num_wedges) * i)
+        a1 = math.radians(180 + (180 / num_wedges) * (i + 1))
+        amid = 0.5 * (a0 + a1)
+        if i % 2 == 0:
+            pts = [
+                (center_x, center_y),
+                (center_x + math.cos(a0) * radius, center_y + math.sin(a0) * radius),
+                (center_x + math.cos(amid) * radius, center_y + math.sin(amid) * radius),
+                (center_x + math.cos(a1) * radius, center_y + math.sin(a1) * radius),
+            ]
+            pygame.draw.polygon(surface, (26, 26, 32), pts)
+    for i in range(num_wedges + 1):
+        angle = math.radians(180 + (180 / num_wedges) * i)
+        color = (64, 64, 72) if i % 2 == 0 else (38, 38, 44)
+        width = 2 if i % 2 == 0 else 1
         pygame.draw.line(surface, color, (center_x, center_y),
-                         (center_x + math.cos(angle) * radius, center_y + math.sin(angle) * radius), 2)
-    for r in [radius * 0.4, radius * 0.7, radius]:
-        pygame.draw.circle(surface, DARK_GRAY, (center_x, center_y), int(r), 1)
+                         (center_x + math.cos(angle) * radius, center_y + math.sin(angle) * radius), width)
+    for r in [radius * 0.38, radius * 0.68, radius]:
+        rect = pygame.Rect(center_x - int(r), center_y - int(r), int(r) * 2, int(r) * 2)
+        pygame.draw.arc(surface, (56, 56, 64), rect, 0, math.pi, 1)
+    pygame.draw.line(surface, (48, 48, 56), (center_x - radius, center_y), (center_x + radius, center_y), 1)
 
 def draw_film_grain(surface):
     if not game_settings.get("film_grain", True):
@@ -1833,9 +1902,7 @@ def show_lobby_screen(client_id, player_name):
                 return "QUIT", None
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_m:
-                    sfx.toggle_music()
-                    game_settings["music_enabled"] = not sfx.music_muted
-                    save_settings(game_settings)
+                    toggle_music_hotkey()
                 elif controls.is_up(event) and active_list:
                     selected_idx = (selected_idx - 1) % len(active_list)
                     sfx.play("click")
@@ -1941,9 +2008,7 @@ def show_controls_screen():
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_m:
-                    sfx.toggle_music()
-                    game_settings["music_enabled"] = not sfx.music_muted
-                    save_settings(game_settings)
+                    toggle_music_hotkey()
                 elif controls.is_action(event) or controls.is_left(event) or event.key == pygame.K_ESCAPE:
                     sfx.play("click")
                     return "BACK"
@@ -2086,9 +2151,7 @@ def show_secret_society_menu():
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_m:
-                    sfx.toggle_music()
-                    game_settings["music_enabled"] = not sfx.music_muted
-                    save_settings(game_settings)
+                    toggle_music_hotkey()
                 elif event.key == pygame.K_ESCAPE:
                     sfx.play("click")
                     return "BACK"
@@ -2156,8 +2219,9 @@ def show_secret_society_menu():
             pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
             pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
 
-            lbl_s = hud_font.render(label, True, WHITE if is_sel else SILVER)
-            screen.blit(lbl_s, (r_rect.left + 18, ry + (38 - lbl_s.get_height()) // 2))
+            col = WHITE if is_sel else SILVER
+            base_y = ry + (38 - hud_font.get_height()) // 2
+            blit_aligned_text(screen, hud_font, label, col, r_rect.left + 18, base_y)
 
             if kind == "step_diff":
                 cur = float(game_settings.get("difficulty_scale", 1.0))
@@ -2181,8 +2245,7 @@ def show_secret_society_menu():
                 val_str = "[ BEKRÄFTA? ]" if confirm_reset else "[ KÖR ]"
             else:
                 val_str = "[ TILLBAKA ]"
-            val_s = hud_font.render(val_str, True, WHITE if is_sel else SILVER)
-            screen.blit(val_s, (r_rect.right - val_s.get_width() - 18, ry + (38 - val_s.get_height()) // 2))
+            blit_aligned_text(screen, hud_font, val_str, col, r_rect.right - 18, base_y, right_align=True)
 
         if status_msg and now_ms < status_until:
             st = hud_font.render(status_msg, True, WHITE)
@@ -2294,7 +2357,7 @@ def show_settings_screen():
     global game_settings
     pygame.event.clear(pygame.KEYDOWN)
     rows = [
-        ("MUSIK", "toggle_music"),
+        ("MUSIK", "step_music"),
         ("LJUDEFFEKTER", "step_sfx"),
         ("FILMKORN", "toggle_grain"),
         ("SKALNING", "step_scale"),
@@ -2307,8 +2370,11 @@ def show_settings_screen():
     status_until = 0
 
     def step_setting(kind, direction):
-        if kind == "toggle_music":
-            game_settings["music_enabled"] = not game_settings.get("music_enabled", True)
+        if kind == "step_music":
+            labels = [lbl for lbl, _ in MUSIC_VOLUME_STEPS]
+            cur = game_settings.get("music_level", "NORMAL")
+            cur_i = labels.index(cur) if cur in labels else 2
+            game_settings["music_level"] = labels[(cur_i + direction) % len(labels)]
         elif kind == "step_sfx":
             labels = [lbl for lbl, _ in SFX_VOLUME_STEPS]
             cur = game_settings.get("sfx_level", "NORMAL")
@@ -2332,9 +2398,7 @@ def show_settings_screen():
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_m:
-                    sfx.toggle_music()
-                    game_settings["music_enabled"] = not sfx.music_muted
-                    save_settings(game_settings)
+                    toggle_music_hotkey()
                 elif event.key == pygame.K_ESCAPE:
                     sfx.play("click")
                     return "MENU"
@@ -2346,12 +2410,12 @@ def show_settings_screen():
                     sfx.play("click")
                 else:
                     _, kind = rows[selected_idx]
-                    if controls.is_left(event) and kind in ("toggle_music", "step_sfx", "toggle_grain", "step_scale"):
+                    if controls.is_left(event) and kind in ("step_music", "step_sfx", "toggle_grain", "step_scale"):
                         step_setting(kind, -1)
-                    elif controls.is_right(event) and kind in ("toggle_music", "step_sfx", "toggle_grain", "step_scale"):
+                    elif controls.is_right(event) and kind in ("step_music", "step_sfx", "toggle_grain", "step_scale"):
                         step_setting(kind, 1)
                     elif controls.is_action(event):
-                        if kind in ("toggle_music", "step_sfx", "toggle_grain", "step_scale"):
+                        if kind in ("step_music", "step_sfx", "toggle_grain", "step_scale"):
                             step_setting(kind, 1)
                         elif kind == "controls":
                             sfx.play("click")
@@ -2388,12 +2452,13 @@ def show_settings_screen():
             pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
             pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
 
-            lbl_s = hud_font.render(label, True, WHITE if is_sel else SILVER)
-            screen.blit(lbl_s, (r_rect.left + 18, ry + 12))
+            col = WHITE if is_sel else SILVER
+            base_y = ry + (42 - hud_font.get_height()) // 2
+            blit_aligned_text(screen, hud_font, label, col, r_rect.left + 18, base_y)
 
             val_str = ""
-            if kind == "toggle_music":
-                val_str = "< PÅ >" if game_settings.get("music_enabled", True) else "< AV >"
+            if kind == "step_music":
+                val_str = f"< {game_settings.get('music_level', 'NORMAL')} >"
             elif kind == "step_sfx":
                 val_str = f"< {game_settings.get('sfx_level', 'NORMAL')} >"
             elif kind == "toggle_grain":
@@ -2407,8 +2472,7 @@ def show_settings_screen():
             elif kind == "back":
                 val_str = "[ MENY ]"
 
-            val_s = hud_font.render(val_str, True, WHITE if is_sel else SILVER)
-            screen.blit(val_s, (r_rect.right - val_s.get_width() - 18, ry + 12))
+            blit_aligned_text(screen, hud_font, val_str, col, r_rect.right - 18, base_y, right_align=True)
 
         if status_banner and now_ms < status_until:
             st = hud_font.render(status_banner, True, WHITE)
@@ -2466,9 +2530,9 @@ def get_current_marquee_tagline():
 
 def draw_cinema_marquee(surface, bond_tagline, elapsed_ms, tick_ms):
     cx = WIDTH // 2
-    my = 114
-    mw = 560
-    mh = 38
+    my = 118
+    mw = 480
+    mh = 36
     cy = my + mh // 2
     marquee_rect = pygame.Rect(cx - mw // 2, my, mw, mh)
 
@@ -2477,7 +2541,7 @@ def draw_cinema_marquee(surface, bond_tagline, elapsed_ms, tick_ms):
     pygame.draw.rect(surface, (72, 72, 80), marquee_rect.inflate(-8, -8), 1)
 
     # Art Deco-sidovingar med romber
-    wing = 36
+    wing = 28
     for sign in (-1, 1):
         x0 = marquee_rect.left if sign < 0 else marquee_rect.right
         x1 = x0 + sign * wing
@@ -2510,7 +2574,9 @@ def draw_cinema_marquee(surface, bond_tagline, elapsed_ms, tick_ms):
         active_text = bond_tagline
         seg_t, seg_len = t - 3200, 5800
 
-    if seg_t < fade_ms:
+    if elapsed_ms < fade_ms:
+        alpha = 255
+    elif seg_t < fade_ms:
         alpha = int(255 * (seg_t / fade_ms))
     elif seg_t > seg_len - fade_ms:
         alpha = int(255 * max(0.0, (seg_len - seg_t) / fade_ms))
@@ -2549,9 +2615,7 @@ def show_splash_screen():
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_m:
-                    sfx.toggle_music()
-                    game_settings["music_enabled"] = not sfx.music_muted
-                    save_settings(game_settings)
+                    toggle_music_hotkey()
                 elif controls.is_up(event):
                     for _ in range(len(menu_options)):
                         selected_option = (selected_option - 1) % len(menu_options)
@@ -2571,13 +2635,13 @@ def show_splash_screen():
                         return action_code
 
         screen.fill(BLACK)
-        draw_sunburst(screen, WIDTH // 2, 210, 310)
-        pygame.draw.rect(screen, BLACK, (0, 210, WIDTH, HEIGHT - 210))
+        draw_sunburst(screen, WIDTH // 2, 330, 290)
+        pygame.draw.rect(screen, BLACK, (0, 330, WIDTH, HEIGHT - 330))
 
         frame_rect = pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44)
         draw_deco_frame(screen, frame_rect)
         ver_surf = hud_font.render(GAME_VERSION, True, MID_GRAY)
-        screen.blit(ver_surf, (frame_rect.right - ver_surf.get_width() - 16, frame_rect.top + 10))
+        screen.blit(ver_surf, (frame_rect.right - ver_surf.get_width() - 34, frame_rect.top + 12))
 
         title_surf = render_deco_text("FULAST I FINSPÅNG", title_font, WHITE, letter_spacing=3)
         if title_surf.get_width() > WIDTH - 370:
@@ -2589,12 +2653,14 @@ def show_splash_screen():
         now_ms = pygame.time.get_ticks()
         draw_cinema_marquee(screen, bond_tagline, now_ms - splash_started_ms, now_ms)
 
-        screen.blit(pygame.transform.scale(PLAYER_SPRITES[0], (64, 64)), (105, 64))
-        screen.blit(pygame.transform.scale(SPRITE_ENEMY, (64, 64)), (WIDTH - 169, 64))
+        screen.blit(pygame.transform.scale(PLAYER_SPRITES[0], (64, 64)), (86, 44))
+        screen.blit(pygame.transform.scale(SPRITE_ENEMY, (64, 64)), (WIDTH - 150, 44))
 
         # Topp 5 Tavla
         board_rect = pygame.Rect(WIDTH // 2 - 210, 168, 420, 205)
-        pygame.draw.rect(screen, (18, 18, 22), board_rect)
+        board_surf = pygame.Surface(board_rect.size, pygame.SRCALPHA)
+        board_surf.fill((16, 16, 20, 175))
+        screen.blit(board_surf, board_rect.topleft)
         pygame.draw.rect(screen, SILVER, board_rect, 1)
 
         header = render_deco_text("MEST FRUKTADE I STAN", hud_font, WHITE, letter_spacing=3)
@@ -3971,9 +4037,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                 net.close()
                 return "QUIT"
             if event.type == pygame.KEYDOWN and event.key == pygame.K_m:
-                sfx.toggle_music()
-                game_settings["music_enabled"] = not sfx.music_muted
-                save_settings(game_settings)
+                toggle_music_hotkey()
 
         keys = pygame.key.get_pressed()
         mods = pygame.key.get_mods()

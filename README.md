@@ -93,7 +93,7 @@ Standardtangentbord (`Piltangenter` / `W A S D`, `SPACE` / `ENTER`, `M` för mus
 
 Välj **INSTÄLLNINGAR** i huvudmenyn (sparas i `settings/settings.json`):
 
-- **MUSIK:** `PÅ` / `AV`
+- **MUSIK:** `AV` / `LÅG` / `NORMAL` / `HÖG`
 - **LJUDEFFEKTER:** `AV` / `LÅG` / `NORMAL` / `HÖG`
 - **FILMKORN:** `PÅ` / `AV`
 - **SKALNING:** `ANPASSA`, `FYLL SKÄRM` eller `HELTAL`
