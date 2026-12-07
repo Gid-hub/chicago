@@ -2421,6 +2421,112 @@ def show_settings_screen():
         present_frame()
 
 
+NOIR_INTRO_TAGLINE = "EN FILM NOIR  •  1925"
+NOIR_BOND_TAGLINES = (
+    "MOTBOKEN RÄCKER INTE TILL",
+    "FINSPÅNG SER SVARTVITT",
+    "TID FÖR HEMBRÄNT",
+    "I DET SLUTNA SÄLLSKAPETS TJÄNST",
+    "NYKTERHETEN KAN VÄNTA",
+    "BARONEN MED DEN GYLLENE PLUNTAN",
+    "SMUGGLAREN SOM ÄLSKADE MIG",
+    "BRÄNNA OCH LÅTA DÖ",
+    "LÖNNKROG ROYALE",
+    "INGEN TID ATT NYKTRA TILL",
+    "ISKALLT KAFFE",
+    "BRÄNNVINSFEBER",
+    "MAN SMUGGLAR BARA TVÅ GÅNGER",
+    "EN SKVÄTT TRÖST",
+    "SMUGGLINGEN DÖR ALDRIG",
+    "UR EN SMUGGLARES SYNVINKEL",
+    "DETEKTIVEN MED RÄTT ATT SKJUTA",
+    "MOLOTOVBOLLEN",
+)
+_marquee_bag = []
+_current_bond_tagline = None
+
+
+def pick_next_marquee_tagline():
+    global _marquee_bag, _current_bond_tagline
+    if not _marquee_bag:
+        pool = list(NOIR_BOND_TAGLINES)
+        random.shuffle(pool)
+        if _current_bond_tagline in pool and len(pool) > 1 and pool[-1] == _current_bond_tagline:
+            pool[0], pool[-1] = pool[-1], pool[0]
+        _marquee_bag = pool
+    _current_bond_tagline = _marquee_bag.pop()
+    return _current_bond_tagline
+
+
+def get_current_marquee_tagline():
+    if _current_bond_tagline is None:
+        return pick_next_marquee_tagline()
+    return _current_bond_tagline
+
+
+def draw_cinema_marquee(surface, bond_tagline, elapsed_ms, tick_ms):
+    cx = WIDTH // 2
+    my = 114
+    mw = 560
+    mh = 38
+    cy = my + mh // 2
+    marquee_rect = pygame.Rect(cx - mw // 2, my, mw, mh)
+
+    pygame.draw.rect(surface, (16, 16, 20), marquee_rect)
+    pygame.draw.rect(surface, SILVER, marquee_rect, 1)
+    pygame.draw.rect(surface, (72, 72, 80), marquee_rect.inflate(-8, -8), 1)
+
+    # Art Deco-sidovingar med romber
+    wing = 36
+    for sign in (-1, 1):
+        x0 = marquee_rect.left if sign < 0 else marquee_rect.right
+        x1 = x0 + sign * wing
+        pygame.draw.line(surface, SILVER, (x0, cy - 3), (x1, cy - 3), 2)
+        pygame.draw.line(surface, MID_GRAY, (x0, cy + 3), (x1, cy + 3), 1)
+        dx = x1 + sign * 8
+        pts = [(dx, cy - 5), (dx + 5, cy), (dx, cy + 5), (dx - 5, cy)]
+        pygame.draw.polygon(surface, WHITE, pts)
+        pygame.draw.polygon(surface, SILVER, pts, 1)
+
+    # Rinnande biolampor längs övre och nedre kanten
+    phase = (tick_ms // 220) % 3
+    bulb_xs = list(range(marquee_rect.left + 12, marquee_rect.right - 11, 18))
+    for i, bx in enumerate(bulb_xs):
+        top_state = (i - phase) % 3
+        top_col = WHITE if top_state == 0 else (SILVER if top_state == 1 else (54, 54, 62))
+        pygame.draw.circle(surface, top_col, (bx, my + 3), 2)
+
+        bot_state = (i + phase) % 3
+        bot_col = WHITE if bot_state == 0 else (SILVER if bot_state == 1 else (54, 54, 62))
+        pygame.draw.circle(surface, bot_col, (bx, my + mh - 3), 2)
+
+    # Växlar mjukt mellan intro-etikett och aktuell Bond-noir-titel
+    t = elapsed_ms % 9000
+    fade_ms = 350
+    if t < 3200:
+        active_text = NOIR_INTRO_TAGLINE
+        seg_t, seg_len = t, 3200
+    else:
+        active_text = bond_tagline
+        seg_t, seg_len = t - 3200, 5800
+
+    if seg_t < fade_ms:
+        alpha = int(255 * (seg_t / fade_ms))
+    elif seg_t > seg_len - fade_ms:
+        alpha = int(255 * max(0.0, (seg_len - seg_t) / fade_ms))
+    else:
+        alpha = 255
+    alpha = max(0, min(255, alpha))
+
+    txt_surf = render_deco_text(active_text, sub_font, WHITE, letter_spacing=3)
+    if txt_surf.get_width() > mw - 34:
+        txt_surf = render_deco_text(active_text, hud_font, WHITE, letter_spacing=2)
+    if txt_surf.get_width() > mw - 24:
+        txt_surf = hud_font.render(active_text, True, WHITE)
+    txt_surf.set_alpha(alpha)
+    surface.blit(txt_surf, (cx - txt_surf.get_width() // 2, cy - txt_surf.get_height() // 2))
+
+
 # --- HUVUDMENY (SPLASH SCREEN) ---
 def show_splash_screen():
     highscores = load_highscores()
@@ -2431,6 +2537,8 @@ def show_splash_screen():
     ]
     selected_option = 0
     blink_timer = 0
+    splash_started_ms = pygame.time.get_ticks()
+    bond_tagline = get_current_marquee_tagline()
 
     while True:
         clock.tick(60)
@@ -2478,12 +2586,8 @@ def show_splash_screen():
             title_surf = render_deco_text("FULAST I FINSPÅNG", sub_font, WHITE, letter_spacing=2)
         screen.blit(title_surf, (WIDTH // 2 - title_surf.get_width() // 2, 56))
 
-        year_surf = render_deco_text("1925", sub_font, SILVER, letter_spacing=8)
-        yx = WIDTH // 2 - year_surf.get_width() // 2
-        yy = 118
-        screen.blit(year_surf, (yx, yy))
-        pygame.draw.line(screen, SILVER, (yx - 85, yy + 10), (yx - 15, yy + 10), 2)
-        pygame.draw.line(screen, SILVER, (yx + year_surf.get_width() + 15, yy + 10), (yx + year_surf.get_width() + 85, yy + 10), 2)
+        now_ms = pygame.time.get_ticks()
+        draw_cinema_marquee(screen, bond_tagline, now_ms - splash_started_ms, now_ms)
 
         screen.blit(pygame.transform.scale(PLAYER_SPRITES[0], (64, 64)), (105, 64))
         screen.blit(pygame.transform.scale(SPRITE_ENEMY, (64, 64)), (WIDTH - 169, 64))
@@ -4549,6 +4653,7 @@ def main():
     client_id = str(uuid.uuid4())
     player_name = get_local_player_name(client_id)
     sfx.start_music(volume=0.34)
+    pick_next_marquee_tagline()
 
     while True:
         choice = show_splash_screen()
@@ -4561,6 +4666,7 @@ def main():
                 res = play_game(net, start_boss=START_BOSS)
                 if res == "QUIT":
                     break
+                pick_next_marquee_tagline()
             else:
                 res = show_game_over_screen(0, 1, title_msg="NÄTVERKSFEL")
                 if res == "QUIT":
@@ -4574,6 +4680,7 @@ def main():
                 res = play_game(net)
                 if res == "QUIT":
                     break
+                pick_next_marquee_tagline()
 
         elif choice == "SETTINGS":
             if show_settings_screen() == "QUIT":
