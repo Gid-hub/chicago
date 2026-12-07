@@ -1,0 +1,27 @@
+[
+  {
+    "name": "AL CAPONE",
+    "score": 1500,
+    "level": 4
+  },
+  {
+    "name": "BUGS MORAN",
+    "score": 1100,
+    "level": 3
+  },
+  {
+    "name": "LUCKY LUCIANO",
+    "score": 800,
+    "level": 3
+  },
+  {
+    "name": "JOHN DILLINGER",
+    "score": 500,
+    "level": 2
+  },
+  {
+    "name": "ELIOT NESS",
+    "score": 250,
+    "level": 1
+  }
+]

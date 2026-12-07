@@ -1,0 +1,10 @@
+{
+  "preset": "keypad6",
+  "extra_keys": {
+    "up": ["2", "kp2"],
+    "down": ["5", "kp5"],
+    "left": ["4", "kp4"],
+    "right": ["6", "kp6"],
+    "action": ["1", "3", "kp1", "kp3"]
+  }
+}
