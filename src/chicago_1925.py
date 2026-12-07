@@ -167,13 +167,15 @@ sys.excepthook = handle_fatal_exception
 
 import pygame
 
-parser = argparse.ArgumentParser(description="FINSPÅNG - 1925 - Noir Gauntlet LAN")
+parser = argparse.ArgumentParser(description="FULAST I FINSPÅNG - 1925 - Noir Arkad")
 parser.add_argument("--windowed", action="store_true", help="Kör i fönsterläge istället för helskärm")
 parser.add_argument("--resolution", type=str, default=None, help="Skärmupplösning B×H, t.ex. 1024x576 eller 1920x1080")
 parser.add_argument("--keypad6", action="store_true", help="Aktivera 6-knappars keypad-läge (2=upp, 4=vänster, 5=ner, 6=höger, 1/3=skjut/välj)")
-parser.add_argument("--controls", type=str, default=None, help="Sökväg till anpassad JSON-fil för knappar (standard: controls.json om den finns)")
+parser.add_argument("--controls", type=str, default=None, help="Sökväg till anpassad JSON-fil för knappar (standard: settings/controls.json om den finns)")
+parser.add_argument("--boss", action="store_true", help="Hoppa direkt till bossfajten mot BARON BRÄNNVIN")
 args, _ = parser.parse_known_args()
 WINDOWED = args.windowed
+START_BOSS = args.boss
 
 # Initiera ljud och Pygame
 pygame.mixer.pre_init(frequency=22050, size=-16, channels=1, buffer=512)
@@ -234,7 +236,7 @@ def init_display(windowed, resolution=None):
                 disp = pygame.display.set_mode((WIDTH, HEIGHT), pygame.FULLSCREEN)
             except Exception:
                 disp = pygame.display.set_mode((WIDTH, HEIGHT))
-    pygame.display.set_caption("FINSPÅNG - 1925 - Noir Gauntlet LAN")
+    pygame.display.set_caption("FULAST I FINSPÅNG - 1925")
     pygame.mouse.set_visible(WINDOWED)
     return disp
 
@@ -567,9 +569,26 @@ class SoundBank:
         self.variants["shoot"] = [self._build_subtle_tommy(m) for m in (0.94, 1.0, 1.07)]
         self.sounds["shoot"] = self.variants["shoot"][1]
 
-        # 2. Nedsamplad Wilhelm-skrik (3 varianter)
-        self.variants["scream"] = [self._build_downsampled_wilhelm(m) for m in (0.95, 1.0, 1.06)]
-        self.sounds["scream"] = self.variants["scream"][1]
+        # 2. Dödsskrik: ladda sound/scream.mp3 (eller .ogg/.wav) om den finns, annars syntetiserad Wilhelm
+        loaded_scream = None
+        for scream_path in (
+            os.path.join(SOUND_DIR, "scream.mp3"),
+            os.path.join(BASE_DIR, "sounds", "scream.mp3"),
+            os.path.join(SOUND_DIR, "scream.ogg"),
+            os.path.join(SOUND_DIR, "scream.wav"),
+        ):
+            if os.path.exists(scream_path):
+                try:
+                    loaded_scream = pygame.mixer.Sound(scream_path)
+                    break
+                except Exception:
+                    loaded_scream = None
+        if loaded_scream is not None:
+            self.variants["scream"] = [loaded_scream]
+            self.sounds["scream"] = loaded_scream
+        else:
+            self.variants["scream"] = [self._build_downsampled_wilhelm(m) for m in (0.95, 1.0, 1.06)]
+            self.sounds["scream"] = self.variants["scream"][1]
 
         # 3. Träff (dörrar/generatorer & fallback)
         s = []
@@ -672,6 +691,49 @@ class SoundBank:
                 s.append(int(math.sin(2 * math.pi * freq * (i / sr)) * (1.0 - (i / n_len) * 0.6) * 14000))
         self.sounds["game_over"] = self._make_sound(s)
 
+        # 12b. Boss-vissling (skarp tvåtonig gangstersignal med drill)
+        s = []
+        length = int(sr * 0.35)
+        phase = 0.0
+        for i in range(length):
+            t = i / sr
+            u = i / length
+            trill = 140.0 * math.sin(2 * math.pi * 24.0 * t)
+            freq = (1650.0 + 380.0 * math.sin(math.pi * min(1.0, u * 1.4))) + trill
+            phase += 2 * math.pi * freq / sr
+            env = min(1.0, u * 8.0) * (1.0 - max(0.0, (u - 0.65) / 0.35))
+            s.append(int(math.sin(phase) * env * 12500))
+        self.sounds["whistle"] = self._make_sound(s)
+
+        # 12c. Molotov-glaskrasch + eldfräs
+        s = []
+        length = int(sr * 0.24)
+        hp = 0.0
+        prev_r = 0.0
+        for i in range(length):
+            t = i / sr
+            u = i / length
+            r = random.uniform(-1.0, 1.0)
+            hp = 0.78 * (hp + r - prev_r)
+            prev_r = r
+            clink = math.sin(2 * math.pi * 2800.0 * t) * math.exp(-t / 0.025) * 0.5
+            whoosh = hp * math.exp(-t / 0.085) * 0.85
+            s.append(int(max(-1.0, min(1.0, clink + whoosh)) * 14500))
+        self.sounds["glass"] = self._make_sound(s)
+
+        # 12d. Whisky-kluck (svajig yrsel)
+        s = []
+        length = int(sr * 0.26)
+        phase = 0.0
+        for i in range(length):
+            t = i / sr
+            u = i / length
+            freq = 320.0 - 140.0 * u + 75.0 * math.sin(2 * math.pi * 13.0 * t)
+            phase += 2 * math.pi * freq / sr
+            env = min(1.0, u * 10.0) * (1.0 - u) ** 0.8
+            s.append(int(math.sin(phase) * env * 12000))
+        self.sounds["whisky"] = self._make_sound(s)
+
         # 13. 1925 Speakeasy Lounge Jazz Loop
         self.music_sound = self._build_lounge_jazz()
         self.set_sfx_volume(self.sfx_volume)
@@ -739,6 +801,9 @@ DARK_GRAY = (38, 38, 42)
 MID_GRAY = (90, 90, 98)
 SILVER = (175, 175, 182)
 WHITE = (242, 242, 245)
+FIRE_RED = (210, 38, 22)
+FIRE_ORANGE = (255, 118, 24)
+FIRE_YELLOW = (255, 220, 75)
 
 # Filvägar
 FONT_FILE = os.path.join(ASSETS_DIR, "Limelight-Regular.ttf")
@@ -747,7 +812,27 @@ SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
 
 SFX_VOLUME_STEPS = [("AV", 0.0), ("LÅG", 0.35), ("NORMAL", 0.70), ("HÖG", 1.0)]
 SFX_VOLUME_MAP = dict(SFX_VOLUME_STEPS)
-DEFAULT_SETTINGS = {"music_enabled": True, "sfx_level": "NORMAL", "film_grain": True, "scale_mode": "ANPASSA"}
+DIFFICULTY_STEPS = [("0.75x", 0.75), ("1.0x", 1.0), ("1.25x", 1.25), ("1.5x", 1.5)]
+DIFFICULTY_VALUES = [v for _, v in DIFFICULTY_STEPS]
+START_HP_STEPS = [("300", 300), ("500", 500), ("750", 750)]
+START_HP_VALUES = [v for _, v in START_HP_STEPS]
+DRAIN_STEPS = [("AV", 0.0), ("LÅG", 0.03), ("NORMAL", 0.055), ("HÖG", 0.09)]
+DRAIN_MAP = dict(DRAIN_STEPS)
+LOOP_STEP_OPTIONS = [("+10%", 0.10), ("+20%", 0.20), ("+35%", 0.35)]
+LOOP_STEP_VALUES = [v for _, v in LOOP_STEP_OPTIONS]
+DRUNK_DURATION_STEPS = [("1.0s", 1.0), ("2.0s", 2.0), ("3.0s", 3.0), ("4.0s", 4.0)]
+DRUNK_DURATION_VALUES = [v for _, v in DRUNK_DURATION_STEPS]
+DEFAULT_SETTINGS = {
+    "music_enabled": True,
+    "sfx_level": "NORMAL",
+    "film_grain": True,
+    "scale_mode": "ANPASSA",
+    "difficulty_scale": 1.0,
+    "start_hp": 500,
+    "drain_level": "NORMAL",
+    "loop_step": 0.20,
+    "whisky_drunk_sec": 2.0,
+}
 HIGHSCORE_RESET_CODE = ("UP", "UP", "DOWN", "DOWN", "LEFT", "RIGHT", "ACTION")
 
 
@@ -766,17 +851,37 @@ def load_settings():
                     cfg["film_grain"] = data["film_grain"]
                 if data.get("scale_mode") in SCALE_MODES:
                     cfg["scale_mode"] = data["scale_mode"]
+                if data.get("difficulty_scale") in DIFFICULTY_VALUES:
+                    cfg["difficulty_scale"] = float(data["difficulty_scale"])
+                if data.get("start_hp") in START_HP_VALUES:
+                    cfg["start_hp"] = int(data["start_hp"])
+                if data.get("drain_level") in DRAIN_MAP:
+                    cfg["drain_level"] = data["drain_level"]
+                if data.get("loop_step") in LOOP_STEP_VALUES:
+                    cfg["loop_step"] = float(data["loop_step"])
+                if data.get("whisky_drunk_sec") in DRUNK_DURATION_VALUES:
+                    cfg["whisky_drunk_sec"] = float(data["whisky_drunk_sec"])
         except Exception:
             pass
     return cfg
 
 
 def save_settings(settings_dict):
+    diff_val = settings_dict.get("difficulty_scale", 1.0)
+    hp_val = settings_dict.get("start_hp", 500)
+    drain_val = settings_dict.get("drain_level", "NORMAL")
+    loop_val = settings_dict.get("loop_step", 0.20)
+    drunk_val = settings_dict.get("whisky_drunk_sec", 2.0)
     clean = {
         "music_enabled": bool(settings_dict.get("music_enabled", True)),
         "sfx_level": settings_dict.get("sfx_level") if settings_dict.get("sfx_level") in SFX_VOLUME_MAP else "NORMAL",
         "film_grain": bool(settings_dict.get("film_grain", True)),
         "scale_mode": settings_dict.get("scale_mode") if settings_dict.get("scale_mode") in SCALE_MODES else "ANPASSA",
+        "difficulty_scale": float(diff_val) if diff_val in DIFFICULTY_VALUES else 1.0,
+        "start_hp": int(hp_val) if hp_val in START_HP_VALUES else 500,
+        "drain_level": drain_val if drain_val in DRAIN_MAP else "NORMAL",
+        "loop_step": float(loop_val) if loop_val in LOOP_STEP_VALUES else 0.20,
+        "whisky_drunk_sec": float(drunk_val) if drunk_val in DRUNK_DURATION_VALUES else 2.0,
     }
     try:
         cfg_dir = os.path.dirname(SETTINGS_FILE)
@@ -1108,10 +1213,83 @@ HURT_VIGNETTE_STRONG = create_hurt_vignette(105, 195)
 HURT_VIGNETTE_SOFT = create_hurt_vignette(52, 95)
 SPRITE_ENEMY = make_sprite(ENEMY_GRID, 32)
 SPRITE_ENEMY_LEFT = pygame.transform.flip(SPRITE_ENEMY, True, False).convert_alpha()
+SPRITE_ENEMY_HURT = make_hurt_sprite(SPRITE_ENEMY)
+SPRITE_ENEMY_HURT_LEFT = pygame.transform.flip(SPRITE_ENEMY_HURT, True, False).convert_alpha()
 SPRITE_DOOR = make_sprite(DOOR_GRID, 34)
 SPRITE_COFFEE = make_sprite(COFFEE_GRID, 24)
 SPRITE_MONEY = make_sprite(MONEY_GRID, 26)
 SPRITE_KEY = make_sprite(KEY_GRID, 26)
+
+# 24x24 Smuggelsprit / Whiskyflaska med smal hals och XXX-etikett
+WHISKY_GRID = [
+    "........................",
+    "........................",
+    ".........WWWWWW.........",
+    ".........WKKKKW.........",
+    ".........WPPPPW.........",
+    ".........WKDDKW.........",
+    ".........WKDDKW.........",
+    "........WWKDDKWW........",
+    ".......WPSSDDSSPW.......",
+    "......WPSSDDDDSSPW......",
+    "......WKDDDDDDDDKW......",
+    "......WKWWWWWWWWKW......",
+    "......WKWKKWWKKWKW......",
+    "......WKWKWKKWKWKW......",
+    "......WKWKKWWKKWKW......",
+    "......WKWWWWWWWWKW......",
+    "......WKDDDDDDDDKW......",
+    "......WKDDMMMMDDKW......",
+    "......WKDDMMMMDDKW......",
+    "......WKDDDDDDDDKW......",
+    "......WWKKKKKKKKWW......",
+    ".......WWWWWWWWWW.......",
+    "........................",
+    "........................",
+]
+
+# 32x32 BARON BRÄNNVIN (skalas till 64x64: hög hatt, mustasch, pälskrage & tung rock)
+BOSS_GRID = [
+    "...........KKKKKKKKKK...........",
+    "..........KHHHHHHHHHHK..........",
+    "..........KHHHMHHHHHHK..........",
+    "..........KHHHMHHHHHHK..........",
+    "..........KRRRRRRRRRRK..........",
+    "......KKKKHHHHHHHHHHHHKKKK......",
+    ".....KLLHHHHHHHHHHHHHHHHLLK.....",
+    "......KKDDDDDDDDDDDDDDDDKK......",
+    ".........KDDDDDDDDDDDDK.........",
+    "........KSPPPPPPPPPPPPSK........",
+    "........KSPKKKSPPKKKPPSK........",
+    "........KSPPPPPPPPPPPPSK........",
+    "........KSSPPDDDDDDPPSSK........",
+    "........KSSDDDDKKDDDDSSK........",
+    ".......KKLLSSPPPPPPSSLLKK.......",
+    ".....KKLLLLDDDWWKKWDDDLLLLKK....",
+    "....KLLLLDDDDDWWKKWDDDDDLLLLK...",
+    "...KLLLDDDDDDDDDKKDDDDDDDDLLLK..",
+    "...KLLSDDDDDDDWWKKWWDDDDDDSLLK..",
+    "...KSSSDDDDDDDDDDDDDDDDDDDSSSK..",
+    "...KSSDDDDDWDDDDDDDDWDDDDDDSSK..",
+    "...KSSDDDDDWWDDDDDDWWDDDDDDSSK..",
+    "...KMMDDDDDDDDDDDDDDDDDDDDDMMK..",
+    "....KMDDDDDDDDDDDDDDDDDDDDDMK...",
+    "....KMDDDDDDDDDDKKDDDDDDDDDMK...",
+    ".....KDDDDDDDDDDKKDDDDDDDDDK....",
+    "......KDDDDDDDDDKKDDDDDDDDK.....",
+    ".......KDDDDDDDK..KDDDDDDDK.....",
+    ".......KDDDDDDDK..KDDDDDDDK.....",
+    "......KKLLDDDDK....KDDDDLLKK....",
+    "......KKKKKKKK......KKKKKKKK....",
+    "................................",
+]
+
+SPRITE_WHISKY = make_sprite(WHISKY_GRID, 24)
+SPRITE_BOSS = make_sprite(BOSS_GRID, 64, hat_shade=(42, 42, 48), band_shade=(225, 225, 232))
+SPRITE_BOSS_LEFT = pygame.transform.flip(SPRITE_BOSS, True, False).convert_alpha()
+SPRITE_BOSS_HURT = make_hurt_sprite(SPRITE_BOSS)
+SPRITE_BOSS_HURT_LEFT = pygame.transform.flip(SPRITE_BOSS_HURT, True, False).convert_alpha()
+
 TILE_WALL = create_brick_tile(TILE_SIZE).convert()
 TILE_FLOOR = create_floor_tile(TILE_SIZE).convert()
 
@@ -1282,16 +1460,24 @@ def get_font(size):
     return font
 
 def render_deco_text(text, font, color, letter_spacing=4):
-    chars = [font.render(c, True, color) for c in text]
-    if not chars:
+    if not text:
         return pygame.Surface((1, 1), pygame.SRCALPHA)
-    total_width = sum(c.get_width() for c in chars) + letter_spacing * (len(chars) - 1)
-    max_height = max(c.get_height() for c in chars)
-    surf = pygame.Surface((total_width, max_height), pygame.SRCALPHA)
+    font_ascent = font.get_ascent()
+    metrics = font.metrics(text)
+    rendered = []
+    for idx, ch in enumerate(text):
+        c_surf = font.render(ch, True, color)
+        m = metrics[idx] if idx < len(metrics) else None
+        char_ascent = max(font_ascent, m[3]) if m is not None else font_ascent
+        rendered.append((c_surf, char_ascent))
+    max_ascent = max(a for _, a in rendered)
+    total_width = sum(s.get_width() for s, _ in rendered) + letter_spacing * (len(rendered) - 1)
+    max_height = max((max_ascent - a) + s.get_height() for s, a in rendered)
+    surf = pygame.Surface((max(1, total_width), max(1, max_height)), pygame.SRCALPHA)
     x = 0
-    for c in chars:
-        surf.blit(c, (x, 0))
-        x += c.get_width() + letter_spacing
+    for c_surf, char_ascent in rendered:
+        surf.blit(c_surf, (x, max_ascent - char_ascent))
+        x += c_surf.get_width() + letter_spacing
     return surf
 
 title_font = get_font(44)
@@ -1310,11 +1496,11 @@ PLAYER_TAGS = {
 
 # --- HIGHSCORE ---
 DEFAULT_SCORES = [
-    {"name": "AL CAPONE", "score": 1500, "level": 4},
-    {"name": "BUGS MORAN", "score": 1100, "level": 3},
-    {"name": "LUCKY LUCIANO", "score": 800,  "level": 3},
-    {"name": "JOHN DILLINGER", "score": 500,  "level": 2},
-    {"name": "ELIOT NESS", "score": 250,  "level": 1},
+    {"name": "KALLE KOFOT", "score": 1500, "level": 4},
+    {"name": "SVARTE FILIP", "score": 1100, "level": 3},
+    {"name": "BRUKS-BERRA", "score": 800,  "level": 3},
+    {"name": "SPRIT-SIGGE", "score": 500,  "level": 2},
+    {"name": "TRAS-OLLE", "score": 250,  "level": 1},
 ]
 
 LEGACY_DEFAULT_MAP = {
@@ -1836,13 +2022,187 @@ def show_controls_screen():
         present_frame()
 
 
-def show_reset_highscore_modal():
+GAME_VERSION = "v2.0"
+OPERATOR_SETTING_KEYS = ("difficulty_scale", "start_hp", "drain_level", "loop_step", "whisky_drunk_sec")
+
+
+def reset_operator_defaults():
+    global game_settings
+    for k in OPERATOR_SETTING_KEYS:
+        game_settings[k] = DEFAULT_SETTINGS[k]
+    save_settings(game_settings)
+    return game_settings
+
+
+def show_secret_society_menu():
+    global game_settings
+    pygame.event.clear(pygame.KEYDOWN)
+    rows = [
+        ("SVÅRIGHETSSKALA", "step_diff"),
+        ("STARTLIV", "step_hp"),
+        ("TIDPRESS", "step_drain"),
+        ("LOOP-UPPTRAPPNING", "step_loop"),
+        ("WHISKY-YRSEL", "step_drunk"),
+        ("ÅTERSTÄLL STANDARDVÄRDEN", "reset_defaults"),
+        ("ÅTERSTÄLL ORDNINGEN I FINSPÅNG", "reset_hs"),
+        ("TILLBAKA", "back"),
+    ]
+    selected_idx = 0
+    confirm_defaults = False
+    confirm_reset = False
+    status_msg = ""
+    status_until = 0
+
+    def step_choice(kind, direction):
+        if kind == "step_diff":
+            cur = float(game_settings.get("difficulty_scale", 1.0))
+            cur_i = DIFFICULTY_VALUES.index(cur) if cur in DIFFICULTY_VALUES else 1
+            game_settings["difficulty_scale"] = DIFFICULTY_VALUES[(cur_i + direction) % len(DIFFICULTY_VALUES)]
+        elif kind == "step_hp":
+            cur = int(game_settings.get("start_hp", 500))
+            cur_i = START_HP_VALUES.index(cur) if cur in START_HP_VALUES else 1
+            game_settings["start_hp"] = START_HP_VALUES[(cur_i + direction) % len(START_HP_VALUES)]
+        elif kind == "step_drain":
+            labels = [lbl for lbl, _ in DRAIN_STEPS]
+            cur = game_settings.get("drain_level", "NORMAL")
+            cur_i = labels.index(cur) if cur in labels else 2
+            game_settings["drain_level"] = labels[(cur_i + direction) % len(labels)]
+        elif kind == "step_loop":
+            cur = float(game_settings.get("loop_step", 0.20))
+            cur_i = LOOP_STEP_VALUES.index(cur) if cur in LOOP_STEP_VALUES else 1
+            game_settings["loop_step"] = LOOP_STEP_VALUES[(cur_i + direction) % len(LOOP_STEP_VALUES)]
+        elif kind == "step_drunk":
+            cur = float(game_settings.get("whisky_drunk_sec", 2.0))
+            cur_i = DRUNK_DURATION_VALUES.index(cur) if cur in DRUNK_DURATION_VALUES else 1
+            game_settings["whisky_drunk_sec"] = DRUNK_DURATION_VALUES[(cur_i + direction) % len(DRUNK_DURATION_VALUES)]
+        save_settings(game_settings)
+        sfx.play("click")
+
+    while True:
+        clock.tick(60)
+        now_ms = pygame.time.get_ticks()
+        for event in pygame.event.get():
+            if is_service_exit(event):
+                return "QUIT"
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_m:
+                    sfx.toggle_music()
+                    game_settings["music_enabled"] = not sfx.music_muted
+                    save_settings(game_settings)
+                elif event.key == pygame.K_ESCAPE:
+                    sfx.play("click")
+                    return "BACK"
+                elif controls.is_up(event):
+                    selected_idx = (selected_idx - 1) % len(rows)
+                    confirm_defaults = False
+                    confirm_reset = False
+                    sfx.play("click")
+                elif controls.is_down(event):
+                    selected_idx = (selected_idx + 1) % len(rows)
+                    confirm_defaults = False
+                    confirm_reset = False
+                    sfx.play("click")
+                else:
+                    _, kind = rows[selected_idx]
+                    step_kinds = ("step_diff", "step_hp", "step_drain", "step_loop", "step_drunk")
+                    if kind in step_kinds and controls.is_left(event):
+                        step_choice(kind, -1)
+                    elif kind in step_kinds and controls.is_right(event):
+                        step_choice(kind, 1)
+                    elif controls.is_action(event):
+                        if kind in step_kinds:
+                            step_choice(kind, 1)
+                        elif kind == "reset_defaults":
+                            if not confirm_defaults:
+                                confirm_defaults = True
+                                sfx.play("click")
+                            else:
+                                reset_operator_defaults()
+                                sfx.play("coin")
+                                confirm_defaults = False
+                                status_msg = "STANDARDVÄRDEN ÅTERSTÄLLDA!"
+                                status_until = now_ms + 2200
+                        elif kind == "reset_hs":
+                            if not confirm_reset:
+                                confirm_reset = True
+                                sfx.play("click")
+                            else:
+                                save_highscores(DEFAULT_SCORES)
+                                sfx.play("boom")
+                                confirm_reset = False
+                                status_msg = "ORDNINGEN I FINSPÅNG ÄR ÅTERSTÄLLD!"
+                                status_until = now_ms + 2200
+                        elif kind == "back":
+                            sfx.play("click")
+                            return "BACK"
+
+        screen.fill(BLACK)
+        draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
+
+        hdr = render_deco_text("DET SLUTNA SÄLLSKAPET", sub_font, WHITE, letter_spacing=4)
+        screen.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 44))
+        sub = hud_font.render(f"BAKGRUNDSRUMMET  •  ENDAST FÖR INVIGDA  •  {GAME_VERSION}", True, SILVER)
+        screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 86))
+
+        panel = pygame.Rect(95, 114, WIDTH - 190, 404)
+        pygame.draw.rect(screen, (18, 18, 22), panel)
+        pygame.draw.rect(screen, WHITE, panel, 2)
+        pygame.draw.rect(screen, SILVER, panel.inflate(-10, -10), 1)
+
+        for idx, (label, kind) in enumerate(rows):
+            ry = panel.top + 14 + idx * 47
+            r_rect = pygame.Rect(panel.left + 20, ry, panel.width - 40, 38)
+            is_sel = (idx == selected_idx)
+            pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
+            pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
+
+            lbl_s = hud_font.render(label, True, WHITE if is_sel else SILVER)
+            screen.blit(lbl_s, (r_rect.left + 18, ry + (38 - lbl_s.get_height()) // 2))
+
+            if kind == "step_diff":
+                cur = float(game_settings.get("difficulty_scale", 1.0))
+                lbl = next((n for n, v in DIFFICULTY_STEPS if v == cur), f"{cur:.2f}x")
+                val_str = f"< {lbl} >"
+            elif kind == "step_hp":
+                val_str = f"< {int(game_settings.get('start_hp', 500))} >"
+            elif kind == "step_drain":
+                val_str = f"< {game_settings.get('drain_level', 'NORMAL')} >"
+            elif kind == "step_loop":
+                cur = float(game_settings.get("loop_step", 0.20))
+                lbl = next((n for n, v in LOOP_STEP_OPTIONS if v == cur), f"+{int(round(cur * 100))}%")
+                val_str = f"< {lbl} >"
+            elif kind == "step_drunk":
+                cur = float(game_settings.get("whisky_drunk_sec", 2.0))
+                lbl = next((n for n, v in DRUNK_DURATION_STEPS if v == cur), f"{cur:.1f}s")
+                val_str = f"< {lbl} >"
+            elif kind == "reset_defaults":
+                val_str = "[ BEKRÄFTA? ]" if confirm_defaults else "[ KÖR ]"
+            elif kind == "reset_hs":
+                val_str = "[ BEKRÄFTA? ]" if confirm_reset else "[ KÖR ]"
+            else:
+                val_str = "[ TILLBAKA ]"
+            val_s = hud_font.render(val_str, True, WHITE if is_sel else SILVER)
+            screen.blit(val_s, (r_rect.right - val_s.get_width() - 18, ry + (38 - val_s.get_height()) // 2))
+
+        if status_msg and now_ms < status_until:
+            st = hud_font.render(status_msg, True, WHITE)
+            screen.blit(st, (WIDTH // 2 - st.get_width() // 2, 532))
+        else:
+            foot = hud_font.render(f"UPP/NER: VÄLJ   |   VÄNSTER/HÖGER: ÄNDRA   |   {controls.action_label}: VÄLJ", True, MID_GRAY)
+            screen.blit(foot, (WIDTH // 2 - foot.get_width() // 2, 532))
+
+        draw_film_grain(screen)
+        present_frame()
+
+
+def show_secret_knock_modal():
     pygame.event.clear(pygame.KEYDOWN)
     progress = 0
     status_msg = ""
     status_col = SILVER
     result_state = None
     result_until = 0
+    bouncer = pygame.transform.scale(SPRITE_ENEMY, (96, 96))
 
     while True:
         clock.tick(60)
@@ -1865,18 +2225,15 @@ def show_reset_highscore_modal():
                     progress += 1
                     sfx.play("click")
                     if progress >= len(HIGHSCORE_RESET_CODE):
-                        save_highscores(DEFAULT_SCORES)
-                        sfx.play("boom")
-                        status_msg = "ORDNINGEN ÄR ÅTERSTÄLLD!"
-                        status_col = WHITE
-                        result_state = "RESET"
-                        result_until = now_ms + 1100
+                        sfx.play("key")
+                        res = show_secret_society_menu()
+                        return "QUIT" if res == "QUIT" else "UNLOCKED"
                 else:
                     sfx.play("oops")
-                    status_msg = "FEL KOD - AVBRUTEN"
+                    status_msg = "FEL KNACKNING - FÖRSVINN!"
                     status_col = SILVER
                     result_state = "CANCELLED"
-                    result_until = now_ms + 800
+                    result_until = now_ms + 850
 
         if result_state is not None and now_ms >= result_until:
             return result_state
@@ -1884,24 +2241,35 @@ def show_reset_highscore_modal():
         screen.fill(BLACK)
         draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
 
-        modal = pygame.Rect(110, 145, WIDTH - 220, 330)
+        modal = pygame.Rect(68, 128, WIDTH - 136, 376)
         pygame.draw.rect(screen, (18, 18, 22), modal)
         pygame.draw.rect(screen, WHITE, modal, 2)
         pygame.draw.rect(screen, SILVER, modal.inflate(-10, -10), 1)
 
-        title_s = render_deco_text("ÅTERSTÄLL ORDNINGEN I FINSPÅNG", sub_font, WHITE, letter_spacing=2)
-        if title_s.get_width() > modal.width - 36:
-            title_s = render_deco_text("ÅTERSTÄLL ORDNINGEN I FINSPÅNG", hud_font, WHITE, letter_spacing=2)
-        screen.blit(title_s, (WIDTH // 2 - title_s.get_width() // 2, modal.top + 34))
+        # Banditen som dörrvakt + Art Deco-pratbubbla
+        bx, by = modal.left + 32, modal.top + 42
+        screen.blit(bouncer, (bx, by))
 
-        sub_s = hud_font.render("MATA IN BEKRÄFTELSEKOD (SE README.MD)", True, SILVER)
-        screen.blit(sub_s, (WIDTH // 2 - sub_s.get_width() // 2, modal.top + 88))
+        bubble = pygame.Rect(modal.left + 156, modal.top + 34, modal.width - 188, 108)
+        pygame.draw.rect(screen, (26, 26, 32), bubble)
+        pygame.draw.rect(screen, WHITE, bubble, 2)
+        tip = [(bubble.left, bubble.top + 44), (bubble.left - 18, bubble.top + 56), (bubble.left, bubble.top + 68)]
+        pygame.draw.polygon(screen, (26, 26, 32), tip)
+        pygame.draw.line(screen, WHITE, tip[0], tip[1], 2)
+        pygame.draw.line(screen, WHITE, tip[1], tip[2], 2)
+
+        q1 = hud_font.render("HALT! VAD ÄR", True, WHITE)
+        q2 = hud_font.render("SÄLLSKAPETS HEMLIGA KNACKNING?", True, SILVER)
+        if q2.get_width() > bubble.width - 24:
+            q2 = get_font(12).render("SÄLLSKAPETS HEMLIGA KNACKNING?", True, SILVER)
+        screen.blit(q1, (bubble.centerx - q1.get_width() // 2, bubble.top + 24))
+        screen.blit(q2, (bubble.centerx - q2.get_width() // 2, bubble.top + 60))
 
         n_steps = len(HIGHSCORE_RESET_CODE)
-        box_w, gap = 36, 12
+        box_w, gap = 38, 14
         total_w = n_steps * box_w + (n_steps - 1) * gap
         start_x = WIDTH // 2 - total_w // 2
-        box_y = modal.top + 150
+        box_y = modal.top + 190
         for i in range(n_steps):
             r = pygame.Rect(start_x + i * (box_w + gap), box_y, box_w, box_w)
             filled = i < progress
@@ -1912,11 +2280,11 @@ def show_reset_highscore_modal():
 
         if status_msg:
             st = sub_font.render(status_msg, True, status_col)
-            screen.blit(st, (WIDTH // 2 - st.get_width() // 2, modal.top + 225))
+            screen.blit(st, (WIDTH // 2 - st.get_width() // 2, modal.top + 275))
         else:
             cancel_hint = "FEL KNAPP AVBRYTER" if controls.custom_label else "ESC: AVBRYT"
-            hint = hud_font.render(f"STEG {progress}/{n_steps}   |   {cancel_hint}", True, MID_GRAY)
-            screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, modal.top + 235))
+            hint = hud_font.render(f"KNACKNING {progress}/{n_steps}   |   {cancel_hint}", True, MID_GRAY)
+            screen.blit(hint, (WIDTH // 2 - hint.get_width() // 2, modal.top + 285))
 
         draw_film_grain(screen)
         present_frame()
@@ -1931,7 +2299,7 @@ def show_settings_screen():
         ("FILMKORN", "toggle_grain"),
         ("SKALNING", "step_scale"),
         ("VISA KONTROLLER", "controls"),
-        ("ÅTERSTÄLL ORDNINGEN I FINSPÅNG", "reset_hs"),
+        ("DET SLUTNA SÄLLSKAPET", "secret_society"),
         ("TILLBAKA", "back"),
     ]
     selected_idx = 0
@@ -1989,14 +2357,10 @@ def show_settings_screen():
                             sfx.play("click")
                             if show_controls_screen() == "QUIT":
                                 return "QUIT"
-                        elif kind == "reset_hs":
+                        elif kind == "secret_society":
                             sfx.play("click")
-                            res = show_reset_highscore_modal()
-                            if res == "QUIT":
+                            if show_secret_knock_modal() == "QUIT":
                                 return "QUIT"
-                            if res == "RESET":
-                                status_banner = "ORDNINGEN I FINSPÅNG ÄR ÅTERSTÄLLD"
-                                status_until = pygame.time.get_ticks() + 2000
                         elif kind == "back":
                             sfx.play("click")
                             return "MENU"
@@ -2036,8 +2400,10 @@ def show_settings_screen():
                 val_str = "< PÅ >" if game_settings.get("film_grain", True) else "< AV >"
             elif kind == "step_scale":
                 val_str = f"< {game_settings.get('scale_mode', 'ANPASSA')} >"
-            elif kind in ("controls", "reset_hs"):
+            elif kind == "controls":
                 val_str = "[ ÖPPNA ]"
+            elif kind == "secret_society":
+                val_str = "[ KNACKA ]"
             elif kind == "back":
                 val_str = "[ MENY ]"
 
@@ -2102,9 +2468,15 @@ def show_splash_screen():
 
         frame_rect = pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44)
         draw_deco_frame(screen, frame_rect)
+        ver_surf = hud_font.render(GAME_VERSION, True, MID_GRAY)
+        screen.blit(ver_surf, (frame_rect.right - ver_surf.get_width() - 16, frame_rect.top + 10))
 
-        title_surf = render_deco_text("FINSPÅNG", title_font, WHITE, letter_spacing=6)
-        screen.blit(title_surf, (WIDTH // 2 - title_surf.get_width() // 2, 52))
+        title_surf = render_deco_text("FULAST I FINSPÅNG", title_font, WHITE, letter_spacing=3)
+        if title_surf.get_width() > WIDTH - 370:
+            title_surf = render_deco_text("FULAST I FINSPÅNG", banner_font, WHITE, letter_spacing=2)
+        if title_surf.get_width() > WIDTH - 370:
+            title_surf = render_deco_text("FULAST I FINSPÅNG", sub_font, WHITE, letter_spacing=2)
+        screen.blit(title_surf, (WIDTH // 2 - title_surf.get_width() // 2, 56))
 
         year_surf = render_deco_text("1925", sub_font, SILVER, letter_spacing=8)
         yx = WIDTH // 2 - year_surf.get_width() // 2
@@ -2263,10 +2635,73 @@ DEATH_MESSAGES = [
     "KISTAN ÄR SNICKRAD",
 ]
 
+def show_silent_intertitle(lines, subtitle=None):
+    """Klassisk 1925 stumfilmsvinjett med Art Deco-ram och textskylt."""
+    pygame.event.clear(pygame.KEYDOWN)
+    opened_at = time.time()
+    unlocked = False
+    blink_timer = 0
+
+    rendered_lines = []
+    for line in lines:
+        surf = render_deco_text(line, banner_font, WHITE, letter_spacing=3)
+        if surf.get_width() > WIDTH - 150:
+            surf = render_deco_text(line, sub_font, WHITE, letter_spacing=2)
+        rendered_lines.append(surf)
+
+    prompt_surf = render_deco_text(f"TRYCK {controls.action_label} FÖR ATT FORTSÄTTA", hud_font, WHITE, letter_spacing=2)
+
+    while True:
+        clock.tick(60)
+        blink_timer += 1
+        elapsed = time.time() - opened_at
+        if not unlocked and elapsed >= 1.1:
+            unlocked = True
+            pygame.event.clear(pygame.KEYDOWN)
+        if elapsed >= 6.0:
+            return "CONTINUE"
+
+        for event in pygame.event.get():
+            if is_service_exit(event):
+                return "QUIT"
+            if unlocked and controls.is_action(event):
+                sfx.play("click")
+                return "CONTINUE"
+
+        flicker = 2 if (blink_timer // 4) % 3 == 0 else 0
+        screen.fill((10 + flicker, 10 + flicker, 12 + flicker))
+
+        outer_rect = pygame.Rect(36, 36, WIDTH - 72, HEIGHT - 72)
+        draw_deco_frame(screen, outer_rect)
+        pygame.draw.rect(screen, MID_GRAY, outer_rect.inflate(-18, -18), 1)
+
+        # Övre och nedre stumfilms-ornament med mittdiamant
+        for dy in (148, HEIGHT - 156):
+            pygame.draw.line(screen, SILVER, (160, dy), (WIDTH // 2 - 22, dy), 1)
+            pygame.draw.line(screen, SILVER, (WIDTH // 2 + 22, dy), (WIDTH - 160, dy), 1)
+            pygame.draw.polygon(screen, WHITE, [(WIDTH // 2, dy - 7), (WIDTH // 2 + 7, dy), (WIDTH // 2, dy + 7), (WIDTH // 2 - 7, dy)])
+
+        total_h = sum(s.get_height() for s in rendered_lines) + max(0, len(rendered_lines) - 1) * 18
+        cur_y = HEIGHT // 2 - total_h // 2 - (16 if subtitle else 0)
+        for s in rendered_lines:
+            screen.blit(s, (WIDTH // 2 - s.get_width() // 2, cur_y))
+            cur_y += s.get_height() + 18
+
+        if subtitle:
+            sub_s = hud_font.render(subtitle, True, SILVER)
+            screen.blit(sub_s, (WIDTH // 2 - sub_s.get_width() // 2, HEIGHT - 132))
+
+        if unlocked and (blink_timer // 25) % 2 == 0:
+            screen.blit(prompt_surf, (WIDTH // 2 - prompt_surf.get_width() // 2, HEIGHT - 84))
+
+        draw_film_grain(screen)
+        present_frame()
+
+
 def show_death_overlay(frozen_frame, score, level):
     sfx.set_music_volume(0.16)
     sfx.play("scream")
-    min_wait = max(1.0, sfx.get_duration("scream") + 0.08)
+    min_wait = min(4.0, max(1.0, sfx.get_duration("scream") + 0.08))
 
     backdrop = frozen_frame.copy()
     veil = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -2579,6 +3014,24 @@ LEVEL_NAMES = [
 def get_level_name(level_num):
     return LEVEL_NAMES[(level_num - 1) % len(LEVEL_NAMES)]
 
+BOSS_ARENA_MAP = [
+    "WWWWWWWWWWWWWWWWWWWW",
+    "W..................W",
+    "W..................W",
+    "W...WW........WWB..W",
+    "W...WW........WW...W",
+    "W..................W",
+    "W..................W",
+    "W..................W",
+    "W..................W",
+    "W..................W",
+    "W...WW........WW...W",
+    "W...WW........WW...W",
+    "W.P.......C........W",
+    "W..................W",
+    "WWWWWWWWWWWWWWWWWWWW",
+]
+
 OFFSET_X = (WIDTH - (20 * TILE_SIZE)) // 2
 OFFSET_Y = 55
 
@@ -2603,6 +3056,7 @@ class Player:
         self.hurt_timer = 0.0
         self.hurt_sfx_cd = 0.0
         self.hurt_spark_cd = 0.0
+        self.drunk_timer = 0.0
 
     def reset_position(self, x, y):
         offset = self.slot * 4
@@ -2673,6 +3127,9 @@ class Player:
                         self.rect.y = round(self.fy)
 
     def move_with_input(self, dx, dy, walls, dt_scale=1.0):
+        if self.drunk_timer > 0:
+            self.drunk_timer = max(0.0, self.drunk_timer - dt_scale)
+            dx, dy = -dx, -dy
         if dx != 0 or dy != 0:
             self.dir = (dx, dy)
             self.walk_tick += dt_scale
@@ -2703,7 +3160,8 @@ class Player:
                 if dx == 0 and dy != 0:
                     self._nudge_around_corner("y", dy, step, hit_y, walls)
 
-        self.health -= 0.055 * dt_scale
+        drain_rate = DRAIN_MAP.get(game_settings.get("drain_level", "NORMAL"), 0.055)
+        self.health -= drain_rate * dt_scale
         if self.shoot_cooldown > 0:
             self.shoot_cooldown = max(0, self.shoot_cooldown - 1)
         if self.muzzle_flash > 0:
@@ -2715,7 +3173,7 @@ class Player:
         if self.hurt_spark_cd > 0:
             self.hurt_spark_cd = max(0.0, self.hurt_spark_cd - dt_scale)
 
-    def draw(self, surface, is_local=False):
+    def draw(self, surface, is_local=False, show_tag=True):
         idx = self.slot % len(PLAYER_SPRITES)
         is_hurt = self.hurt_timer > 0
         now_ms = pygame.time.get_ticks()
@@ -2793,8 +3251,9 @@ class Player:
                 pygame.draw.line(surface, SILVER, (fx - 4, fy + 4), (fx + 4, fy - 4), 1)
 
         # Rita spelarnummer (P1-P4) ovanför hatten i Co-op
-        tag = PLAYER_TAGS[idx][0 if is_local else 1]
-        surface.blit(tag, (self.rect.centerx - tag.get_width() // 2, self.rect.top - 22))
+        if show_tag:
+            tag = PLAYER_TAGS[idx][0 if is_local else 1]
+            surface.blit(tag, (self.rect.centerx - tag.get_width() // 2, self.rect.top - 22))
 
 class Bullet:
     def __init__(self, x, y, direction, owner_id):
@@ -2823,11 +3282,17 @@ class Bullet:
         pygame.draw.circle(surface, WHITE, head, 3)
 
 class Enemy:
-    def __init__(self, x, y, speed_bonus=0):
+    def __init__(self, x, y, speed_bonus=0, hp=1):
         self.rect = pygame.Rect(x + 8, y + 8, 22, 22)
         self.fx = float(self.rect.x)
         self.fy = float(self.rect.y)
         self.speed = min(1.85, 1.05 + speed_bonus)
+        self.hp = hp
+        self.max_hp = hp
+        self.hit_flash = 0.0
+        self.fire_slow_timer = 0.0
+        self.fire_mono = False
+        self.fleeing = False
         self.facing_left = False
         self.walk_tick = float(random.randint(0, 10))
         self.slide_dir = random.choice((-1, 1))
@@ -2899,6 +3364,34 @@ class Enemy:
         return None
 
     def update(self, players_dict, walls, dt_scale=1.0):
+        if self.hit_flash > 0:
+            self.hit_flash = max(0.0, self.hit_flash - dt_scale)
+        if self.fire_slow_timer > 0:
+            self.fire_slow_timer = max(0.0, self.fire_slow_timer - dt_scale)
+
+        if self.fleeing:
+            cx, cy = WIDTH * 0.5, HEIGHT * 0.5
+            dx = self.rect.centerx - cx
+            dy = self.rect.centery - cy
+            if abs(dx) < 1 and abs(dy) < 1:
+                dx = 1.0
+            dist = math.hypot(dx, dy) or 1.0
+            step = self.speed * 2.2 * dt_scale
+            self.walk_tick += dt_scale * 1.8
+            start_x = self.fx
+            _, hit_x = self._try_move_axis("x", (dx / dist) * step, walls)
+            _, hit_y = self._try_move_axis("y", (dy / dist) * step, walls)
+            self.facing_left = (self.fx - start_x) < 0
+            if (
+                hit_x or hit_y
+                or self.rect.left <= OFFSET_X + TILE_SIZE + 4
+                or self.rect.right >= WIDTH - OFFSET_X - TILE_SIZE - 4
+                or self.rect.top <= OFFSET_Y + TILE_SIZE + 4
+                or self.rect.bottom >= OFFSET_Y + 14 * TILE_SIZE - 4
+            ):
+                self.hp = 0
+            return
+
         if not players_dict:
             return
         # Sikta på närmaste levande spelare
@@ -2913,7 +3406,8 @@ class Enemy:
             return
 
         self.walk_tick += dt_scale
-        step = self.speed * dt_scale
+        speed_mult = 0.40 if self.fire_slow_timer > 0 else 1.0
+        step = self.speed * speed_mult * dt_scale
         mx = (dx / dist) * step
         my = (dy / dist) * step
         start_x = self.fx
@@ -2973,8 +3467,204 @@ class Enemy:
         bob = -1 if (int(self.walk_tick) // 11) % 2 == 1 else 0
         shadow_rect = pygame.Rect(self.rect.centerx - 10, self.rect.bottom - 5, 20, 7)
         pygame.draw.ellipse(surface, (28, 28, 34), shadow_rect)
-        img = SPRITE_ENEMY_LEFT if self.facing_left else SPRITE_ENEMY
+        if self.hit_flash > 0:
+            img = SPRITE_ENEMY_HURT_LEFT if self.facing_left else SPRITE_ENEMY_HURT
+        else:
+            img = SPRITE_ENEMY_LEFT if self.facing_left else SPRITE_ENEMY
         surface.blit(img, (self.rect.centerx - img.get_width() // 2, self.rect.centery - img.get_height() // 2 + bob))
+
+        if self.fire_slow_timer > 0:
+            t_ms = pygame.time.get_ticks()
+            ox = -4 if (t_ms // 80) % 2 == 0 else 4
+            c1 = SILVER if self.fire_mono else FIRE_ORANGE
+            c2 = WHITE if self.fire_mono else FIRE_YELLOW
+            pygame.draw.circle(surface, c1, (self.rect.centerx + ox, self.rect.bottom - 6), 3)
+            pygame.draw.circle(surface, c2, (self.rect.centerx - ox, self.rect.centery + 2), 2)
+
+        if self.max_hp > 1 and self.hp < self.max_hp and not self.fleeing:
+            bw = 24
+            bx = self.rect.centerx - bw // 2
+            by = self.rect.top - 7
+            pygame.draw.rect(surface, BLACK, (bx - 1, by - 1, bw + 2, 5))
+            fill_w = max(1, int(bw * max(0.0, self.hp) / self.max_hp))
+            pygame.draw.rect(surface, WHITE, (bx, by, fill_w, 3))
+
+
+class Molotov:
+    def __init__(self, sx, sy, tx, ty):
+        self.sx = float(sx)
+        self.sy = float(sy)
+        self.tx = float(tx)
+        self.ty = float(ty)
+        self.t = 0.0
+        self.duration = 38.0
+        dist = math.hypot(self.tx - self.sx, self.ty - self.sy)
+        self.arc_h = max(26.0, min(72.0, dist * 0.25))
+
+    def update(self, dt_scale=1.0):
+        self.t += dt_scale
+        return self.t >= self.duration
+
+    def draw(self, surface):
+        u = min(1.0, self.t / self.duration)
+        gx = self.sx + (self.tx - self.sx) * u
+        gy = self.sy + (self.ty - self.sy) * u
+        arc_y = 4.0 * self.arc_h * u * (1.0 - u)
+        pygame.draw.ellipse(surface, (20, 20, 24), (int(gx) - 6, int(gy) - 3, 12, 6))
+        bx, by = int(gx), int(gy - arc_y)
+        pygame.draw.circle(surface, DARK_GRAY, (bx, by), 5)
+        pygame.draw.circle(surface, SILVER, (bx, by), 5, 1)
+        pygame.draw.circle(surface, FIRE_ORANGE, (bx, by - 5), 4)
+        pygame.draw.circle(surface, FIRE_YELLOW, (bx, by - 6), 2)
+
+
+class FirePool:
+    def __init__(self, x, y, radius=38, duration=270.0, monochrome=False):
+        self.x = float(x)
+        self.y = float(y)
+        self.radius = radius
+        self.ttl = float(duration)
+        self.max_ttl = float(duration)
+        self.monochrome = monochrome
+        self.seed = random.randint(0, 9999)
+
+    def update(self, dt_scale=1.0):
+        self.ttl -= dt_scale
+        return self.ttl > 0
+
+    def draw(self, surface):
+        fade = min(1.0, self.ttl / 40.0)
+        r = max(8, int(self.radius * (0.70 + 0.30 * fade)))
+        cx, cy = int(self.x), int(self.y)
+        base_col = (24, 24, 28) if self.monochrome else (36, 20, 18)
+        c_outer = MID_GRAY if self.monochrome else FIRE_RED
+        c_mid = SILVER if self.monochrome else FIRE_ORANGE
+        c_core = WHITE if self.monochrome else FIRE_YELLOW
+        c_smoke = DARK_GRAY if self.monochrome else MID_GRAY
+
+        pygame.draw.ellipse(surface, base_col, (cx - r, cy - int(r * 0.65), r * 2, int(r * 1.3)))
+        t_tick = pygame.time.get_ticks() // 70 + self.seed
+        for i in range(6):
+            ang = (i * 1.047) + (t_tick % 7) * 0.25
+            dist = r * (0.28 + 0.32 * ((i + t_tick) % 3) / 2.0)
+            fx = cx + int(math.cos(ang) * dist)
+            fy = cy + int(math.sin(ang) * dist * 0.65)
+            pygame.draw.circle(surface, c_outer, (fx, fy), max(4, int(10 * fade)))
+            pygame.draw.circle(surface, c_mid, (fx, fy - 2), max(3, int(6 * fade)))
+            pygame.draw.circle(surface, c_core, (fx, fy - 4), max(1, int(3 * fade)))
+        if (t_tick % 3) == 0:
+            pygame.draw.circle(surface, c_smoke, (cx + ((t_tick * 5) % 13 - 6), cy - r // 2), 3, 1)
+
+
+BOSS_TAUNTS = [
+    "INGEN RÖR MIN HEMBRÄNNING!",
+    "HÄR SERVERAS BARA ELDVATTEN!",
+    "EN RUNDA PÅ HUSET, KAMRAT!",
+    "FINSPÅNG TILLHÖR BARONEN!",
+]
+
+
+class Boss(Enemy):
+    WAVE_THRESHOLDS = (
+        (0.75, 2, 2),
+        (0.50, 2, 4),
+        (0.25, 3, 7),
+        (0.10, 4, 14),
+    )
+
+    def __init__(self, x, y, eff_diff=1.0):
+        super().__init__(x, y, speed_bonus=0, hp=int(round(90 * eff_diff)))
+        self.rect = pygame.Rect(x - 5, y - 5, 48, 48)
+        self.fx = float(self.rect.x)
+        self.fy = float(self.rect.y)
+        self.eff_diff = eff_diff
+        self.speed = min(1.55, 0.88 * (0.85 + 0.15 * eff_diff))
+        self.molotov_cd = 100.0
+        self.windup_timer = 0.0
+        self.target_pos = None
+        self.triggered_waves = set()
+        self.speech_text = random.choice(BOSS_TAUNTS)
+        self.speech_timer = 195.0
+
+    def update_boss(self, players_dict, walls, molotovs, dt_scale=1.0):
+        if self.hit_flash > 0:
+            self.hit_flash = max(0.0, self.hit_flash - dt_scale)
+        if self.speech_timer > 0:
+            self.speech_timer = max(0.0, self.speech_timer - dt_scale)
+        if not players_dict:
+            return
+        target = min(
+            players_dict.values(),
+            key=lambda p: math.hypot(p.rect.centerx - self.rect.centerx, p.rect.centery - self.rect.centery),
+        )
+        if self.windup_timer > 0:
+            self.windup_timer -= dt_scale
+            self.facing_left = target.rect.centerx < self.rect.centerx
+            if self.windup_timer <= 0 and self.target_pos is not None:
+                molotovs.append(Molotov(self.rect.centerx, self.rect.centery - 12, self.target_pos[0], self.target_pos[1]))
+                self.target_pos = None
+                base_cd = 92.0 if self.hp < self.max_hp * 0.5 else 132.0
+                self.molotov_cd = base_cd / max(0.75, min(1.5, self.eff_diff))
+            return
+
+        self.molotov_cd -= dt_scale
+        if self.molotov_cd <= 0:
+            tx = target.rect.centerx
+            ty = target.rect.centery
+            if self.hp < self.max_hp * 0.5:
+                tx += target.dir[0] * 26
+                ty += target.dir[1] * 26
+            tx = max(OFFSET_X + TILE_SIZE + 20, min(WIDTH - OFFSET_X - TILE_SIZE - 20, tx))
+            ty = max(OFFSET_Y + TILE_SIZE + 20, min(OFFSET_Y + 14 * TILE_SIZE - 20, ty))
+            self.target_pos = (tx, ty)
+            self.windup_timer = 24.0
+            return
+
+        super().update(players_dict, walls, dt_scale)
+
+    def pop_whistle_waves(self):
+        waves = []
+        ratio = self.hp / max(1, self.max_hp)
+        for pct, count, b_hp in self.WAVE_THRESHOLDS:
+            if pct not in self.triggered_waves and ratio <= pct:
+                self.triggered_waves.add(pct)
+                waves.append((count, b_hp))
+        return waves
+
+    def draw(self, surface):
+        bob = -2 if (int(self.walk_tick) // 13) % 2 == 1 else 0
+        shadow_rect = pygame.Rect(self.rect.centerx - 24, self.rect.bottom - 8, 48, 12)
+        pygame.draw.ellipse(surface, (24, 24, 30), shadow_rect)
+        if self.hit_flash > 0:
+            img = SPRITE_BOSS_HURT_LEFT if self.facing_left else SPRITE_BOSS_HURT
+        else:
+            img = SPRITE_BOSS_LEFT if self.facing_left else SPRITE_BOSS
+        surface.blit(img, (self.rect.centerx - img.get_width() // 2, self.rect.centery - img.get_height() // 2 + bob))
+        if self.windup_timer > 0:
+            hx = self.rect.centerx + (-20 if self.facing_left else 20)
+            hy = self.rect.top - 4 + bob
+            pygame.draw.circle(surface, DARK_GRAY, (hx, hy), 5)
+            pygame.draw.circle(surface, FIRE_ORANGE, (hx, hy - 5), 5)
+            pygame.draw.circle(surface, FIRE_YELLOW, (hx, hy - 7), 3)
+
+    def draw_speech_bubble(self, surface):
+        if self.speech_timer <= 0 or not self.speech_text:
+            return
+        txt_s = hud_font.render(self.speech_text, True, WHITE)
+        bw = txt_s.get_width() + 24
+        bh = txt_s.get_height() + 18
+        bx = max(OFFSET_X + 14, min(WIDTH - OFFSET_X - 14 - bw, self.rect.left - bw - 14))
+        by = max(OFFSET_Y + 8, min(HEIGHT - 90 - bh, self.rect.top - bh - 4))
+        bubble = pygame.Rect(bx, by, bw, bh)
+        pygame.draw.rect(surface, (18, 18, 22), bubble)
+        pygame.draw.rect(surface, WHITE, bubble, 2)
+        px = min(self.rect.centerx - 8, bubble.right + 14)
+        py = min(self.rect.top + 8, bubble.bottom + 10)
+        tip = [(bubble.right - 2, bubble.bottom - 14), (px, py), (bubble.right - 14, bubble.bottom - 2)]
+        pygame.draw.polygon(surface, (18, 18, 22), tip)
+        pygame.draw.line(surface, WHITE, tip[0], tip[1], 2)
+        pygame.draw.line(surface, WHITE, tip[1], tip[2], 2)
+        surface.blit(txt_s, (bubble.left + 12, bubble.top + 9))
 
 class Generator:
     def __init__(self, x, y, level):
@@ -2984,24 +3674,58 @@ class Generator:
         self.spawn_delay = max(105, 225 - (level * 15))
         self.spawn_timer = random.randint(45, self.spawn_delay)
 
-    def update(self, enemies):
+    def update(self, enemies, eff_diff=1.0):
         self.spawn_timer -= 1
         if self.spawn_timer <= 0:
-            self.spawn_timer = self.spawn_delay
+            self.spawn_timer = max(55, int(self.spawn_delay / max(0.75, eff_diff)))
             if len(enemies) < 32:
-                enemies.append(Enemy(self.rect.x, self.rect.y, speed_bonus=(self.level - 1) * 0.10))
+                enemies.append(Enemy(self.rect.x, self.rect.y, speed_bonus=(self.level - 1) * 0.10 + (eff_diff - 1.0) * 0.25))
 
     def draw(self, surface):
         surface.blit(SPRITE_DOOR, self.rect.topleft)
         if self.spawn_timer < 25:
             pygame.draw.rect(surface, WHITE, (self.rect.centerx - 5, self.rect.top + 9, 10, 4))
 
-def build_level_geometry(level_num):
-    layout = LEVEL_MAPS[(level_num - 1) % len(LEVEL_MAPS)]
+def _pick_between(candidates, a_pos, b_pos, rng, count):
+    if not candidates or count <= 0:
+        return []
+    ax, ay = a_pos
+    bx, by = b_pos
+    vx, vy = bx - ax, by - ay
+    seg_len2 = vx * vx + vy * vy
+    if seg_len2 <= 1:
+        return rng.sample(candidates, min(count, len(candidates)))
+    far = [
+        p for p in candidates
+        if math.hypot(p[0] - ax, p[1] - ay) >= TILE_SIZE * 1.4
+        and math.hypot(p[0] - bx, p[1] - by) >= TILE_SIZE * 1.4
+    ]
+    pool = far if far else list(candidates)
+    seg_len = math.sqrt(seg_len2)
+
+    def score_pos(pos):
+        px, py = pos
+        t = ((px - ax) * vx + (py - ay) * vy) / seg_len2
+        proj_x = ax + t * vx
+        proj_y = ay + t * vy
+        perp = math.hypot(px - proj_x, py - proj_y)
+        in_span = 0 if (0.15 <= t <= 0.85) else 1
+        return (in_span, abs(t - 0.5) * seg_len * 0.4 + perp)
+
+    pool.sort(key=score_pos)
+    top_k = pool[:max(count * 3, min(8, len(pool)))]
+    return rng.sample(top_k, min(count, len(top_k)))
+
+
+def build_level_geometry(level_num, boss_mode=False, loop_count=0):
+    layout = BOSS_ARENA_MAP if boss_mode else LEVEL_MAPS[(level_num - 1) % len(LEVEL_MAPS)]
     walls, floor_tiles = [], []
-    generators, coffees, money, keys_items = [], [], [], []
+    generators, coffees, money, keys_items, whiskies = [], [], [], [], []
     spawn_pos = (OFFSET_X + TILE_SIZE, OFFSET_Y + TILE_SIZE)
+    boss_spawn = None
     exit_rect = None
+    gen_tiles = set()
+    free_tiles = []
 
     for row_idx, row in enumerate(layout):
         for col_idx, cell in enumerate(row):
@@ -3013,8 +3737,11 @@ def build_level_geometry(level_num):
                 floor_tiles.append((x, y))
                 if cell == "P":
                     spawn_pos = (x, y)
+                elif cell == "B":
+                    boss_spawn = (x, y)
                 elif cell == "G":
                     generators.append(Generator(x, y, level_num))
+                    gen_tiles.add((x, y))
                 elif cell == "C":
                     coffees.append(pygame.Rect(x + 7, y + 7, 24, 24))
                 elif cell == "M":
@@ -3023,32 +3750,101 @@ def build_level_geometry(level_num):
                     keys_items.append(pygame.Rect(x + 6, y + 6, 26, 26))
                 elif cell == "E":
                     exit_rect = pygame.Rect(x + 3, y + 3, 32, 32)
+                elif cell == ".":
+                    free_tiles.append((x, y))
 
-    has_key = (len(keys_items) == 0)
+    if not boss_mode:
+        exit_anchor = (exit_rect.x - 3, exit_rect.y - 3) if exit_rect else (WIDTH // 2, HEIGHT // 2)
+        if loop_count == 0:
+            key_anchor = (keys_items[0].x - 6, keys_items[0].y - 6) if keys_items else spawn_pos
+            if level_num >= 4 and free_tiles:
+                rng = random.Random(1925 + level_num * 37)
+                n_bottles = 2 if level_num >= 7 else 1
+                for wx, wy in _pick_between(free_tiles, key_anchor, exit_anchor, rng, n_bottles):
+                    whiskies.append(pygame.Rect(wx + 7, wy + 7, 24, 24))
+        else:
+            # Runda 2+: alla pickups flyttas om deterministiskt per (runda, bana); nyckel långt från dörren, whisky mellan nyckel & dörr
+            # Runda 2: 1 kaffe; Runda 3+: 0 kaffe (utom bossarenan); borttagna kaffekoppar ersätts med extra dollarsedlar
+            rng = random.Random(192500 + loop_count * 1009 + level_num * 37)
+            exit_tile = (exit_rect.x - 3, exit_rect.y - 3) if exit_rect else None
+            open_pool = [
+                pos for pos in floor_tiles
+                if pos != spawn_pos and pos != exit_tile and pos not in gen_tiles
+            ]
+            had_key = len(keys_items) > 0
+            orig_coffees = len(coffees)
+            target_coffees = min(1, orig_coffees) if loop_count == 1 else 0
+            extra_money = max(0, orig_coffees - target_coffees)
+            n_money = len(money) + extra_money
+            keys_items, money, coffees, whiskies = [], [], [], []
+
+            key_anchor = spawn_pos
+            if had_key and open_pool:
+                open_pool.sort(key=lambda p: math.hypot(p[0] - exit_anchor[0], p[1] - exit_anchor[1]), reverse=True)
+                far_pool = open_pool[:max(1, len(open_pool) // 4)]
+                kx, ky = rng.choice(far_pool)
+                open_pool.remove((kx, ky))
+                keys_items.append(pygame.Rect(kx + 6, ky + 6, 26, 26))
+                key_anchor = (kx, ky)
+
+            if level_num >= 4 and open_pool:
+                n_bottles = 2 if level_num >= 7 else 1
+                picked_w = _pick_between(open_pool, key_anchor, exit_anchor, rng, n_bottles)
+                for wx, wy in picked_w:
+                    if (wx, wy) in open_pool:
+                        open_pool.remove((wx, wy))
+                    whiskies.append(pygame.Rect(wx + 7, wy + 7, 24, 24))
+
+            for _ in range(target_coffees):
+                if open_pool:
+                    cx, cy = rng.choice(open_pool)
+                    open_pool.remove((cx, cy))
+                    coffees.append(pygame.Rect(cx + 7, cy + 7, 24, 24))
+
+            if n_money > 0 and open_pool:
+                for mx, my in rng.sample(open_pool, min(n_money, len(open_pool))):
+                    money.append(pygame.Rect(mx + 6, my + 6, 26, 26))
+
+    boss_spawns = [
+        (OFFSET_X + 2 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE),
+        (OFFSET_X + 17 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE),
+        (OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + 2 * TILE_SIZE),
+    ]
+    has_key = False if boss_mode else (len(keys_items) == 0)
     level_bg = pygame.Surface((WIDTH, HEIGHT)).convert()
     level_bg.fill(BLACK)
     for pos in floor_tiles:
         level_bg.blit(TILE_FLOOR, pos)
     for w in walls:
         level_bg.blit(TILE_WALL, w.topleft)
-    return spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, exit_rect, has_key, level_bg
+    return spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg
 
 # --- HUVUDLOOP FÖR SPEL (STÖDER BÅDE HOST & KLIENT + HOST MIGRATION) ---
-def play_game(net: LanSessionManager):
+def play_game(net: LanSessionManager, start_boss=False):
     level = 1
-    spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, exit_rect, has_key, level_bg = build_level_geometry(level)
+    loop_count = 0
+    is_boss_level = bool(start_boss)
+    def eff_diff():
+        return float(game_settings.get("difficulty_scale", 1.0)) * (1.0 + loop_count * float(game_settings.get("loop_step", 0.20)))
+
+    spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=is_boss_level, loop_count=loop_count)
     enemies, bullets, hit_sparks = [], [], []
+    molotovs, fire_pools = [], []
+    boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff()) if (is_boss_level and boss_spawn) else None
+    boss_clear_timer = 0.0
+    boss_coffee_timer = 480.0
 
     # Alla aktiva spelare i sessionen {client_id: Player}
+    start_hp = float(game_settings.get("start_hp", 500))
     players = {
-        net.client_id: Player(net.client_id, net.player_name, spawn_pos[0], spawn_pos[1], slot=0)
+        net.client_id: Player(net.client_id, net.player_name, spawn_pos[0], spawn_pos[1], slot=0, health=start_hp)
     }
     peer_inputs = {}  # {client_id: {"dx": int, "dy": int, "shoot": bool}}
     pending_sfx = []  # Ljudeffekter att skicka till klienter
     pending_fx = []   # Träffgnistor att skicka till klienter
 
-    level_banner_timer = 90
-    banner_text = f"KVARTER {level} - {get_level_name(level)}"
+    level_banner_timer = 95
+    banner_text = "BARON BRÄNNVIN" if is_boss_level else f"KVARTER {level} - {get_level_name(level)}"
     pulse_timer = 0
     low_hp_timer = 0
     state_sync_timer = 0
@@ -3166,11 +3962,17 @@ def play_game(net: LanSessionManager):
                 seg = ((b.prev_x, b.prev_y), (b.x, b.y))
                 hit = False
                 for e in enemies[:]:
+                    if e.fleeing:
+                        continue
                     hit_box = e.rect.inflate(14, 14)
                     if b.rect.colliderect(hit_box) or bool(hit_box.clipline(seg)):
-                        enemies.remove(e)
-                        if b.owner_id in players:
-                            players[b.owner_id].score += 10
+                        e.hp -= 1
+                        if e.hp <= 0:
+                            enemies.remove(e)
+                            if b.owner_id in players:
+                                players[b.owner_id].score += 10
+                        else:
+                            e.hit_flash = 5.0
                         sfx.play("hit")
                         pending_sfx.append("hit")
                         hit_sparks.append([e.rect.centerx, e.rect.centery, 5])
@@ -3180,6 +3982,38 @@ def play_game(net: LanSessionManager):
                 if hit:
                     bullets.remove(b)
                     continue
+                if boss is not None:
+                    boss_box = boss.rect.inflate(8, 8)
+                    if b.rect.colliderect(boss_box) or bool(boss_box.clipline(seg)):
+                        boss.hp -= 1
+                        boss.hit_flash = 5.0
+                        sfx.play("hit")
+                        pending_sfx.append("hit")
+                        hit_sparks.append([round(b.x), round(b.y), 4])
+                        pending_fx.append([round(b.x), round(b.y)])
+                        for w_cnt, w_hp in boss.pop_whistle_waves():
+                            sfx.play("whistle")
+                            pending_sfx.append("whistle")
+                            trigger_banner("BARONEN VISSLAR IN FÖRSTÄRKNING!", 85)
+                            for wi in range(w_cnt):
+                                spx, spy = boss_spawns[wi % len(boss_spawns)]
+                                enemies.append(Enemy(spx, spy, speed_bonus=0.12 * eff_diff(), hp=w_hp))
+                        if boss.hp <= 0:
+                            bx, by = boss.rect.centerx, boss.rect.centery
+                            boss = None
+                            boss_clear_timer = 85.0
+                            molotovs.clear()
+                            sfx.play("boom")
+                            pending_sfx.append("boom")
+                            for p in players.values():
+                                p.score += 2000
+                            for e in enemies:
+                                e.fleeing = True
+                            for offx, offy in ((-18, -14), (18, -10), (-12, 16), (16, 14), (0, 0)):
+                                hit_sparks.append([bx + offx, by + offy, 7])
+                            trigger_banner("BARON BRÄNNVIN BESEGRAD! +$2000", 140)
+                        bullets.remove(b)
+                        continue
                 for g in generators[:]:
                     gen_box = g.rect.inflate(4, 4)
                     if b.rect.colliderect(gen_box) or bool(gen_box.clipline(seg)):
@@ -3204,15 +4038,80 @@ def play_game(net: LanSessionManager):
                         pending_sfx.append("oops")
                         if b in bullets: bullets.remove(b)
                         break
+                for wk in whiskies[:]:
+                    if b.rect.colliderect(wk):
+                        whiskies.remove(wk)
+                        sfx.play("glass")
+                        pending_sfx.append("glass")
+                        hit_sparks.append([wk.centerx, wk.centery, 5])
+                        fire_pools.append(FirePool(wk.centerx, wk.centery, radius=TILE_SIZE, duration=210.0, monochrome=True))
+                        if len(fire_pools) > 6:
+                            fire_pools.pop(0)
+                        if b in bullets: bullets.remove(b)
+                        break
 
-            # 5. Uppdatera generatorer & fiender
+            # 5. Uppdatera generatorer, boss, molotovs, eld & fiender
+            cur_diff = eff_diff()
             for g in generators:
-                g.update(enemies)
+                g.update(enemies, eff_diff=cur_diff)
+            if boss is not None:
+                boss.update_boss(players, walls, molotovs, dt_scale)
+                boss_coffee_timer -= dt_scale
+                if boss_coffee_timer <= 0:
+                    boss_coffee_timer = 720.0
+                    if len(coffees) < 2:
+                        cx_c, cy_c = random.choice((
+                            (OFFSET_X + 2 * TILE_SIZE, OFFSET_Y + 2 * TILE_SIZE),
+                            (OFFSET_X + 17 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE),
+                        ))
+                        coffees.append(pygame.Rect(cx_c + 7, cy_c + 7, 24, 24))
+                for p in players.values():
+                    if boss.rect.colliderect(p.rect):
+                        p.health -= 0.75 * cur_diff * dt_scale
+                        p.hurt_timer = 14.0
+                        if p.hurt_sfx_cd <= 0:
+                            p.hurt_sfx_cd = 16.0
+                            sfx.play("hurt")
+                            pending_sfx.append("hurt")
+
+            for mol in molotovs[:]:
+                if mol.update(dt_scale):
+                    molotovs.remove(mol)
+                    sfx.play("glass")
+                    pending_sfx.append("glass")
+                    fire_pools.append(FirePool(mol.tx, mol.ty, radius=38, duration=270.0))
+                    if len(fire_pools) > 6:
+                        fire_pools.pop(0)
+                    for p in players.values():
+                        if math.hypot(p.rect.centerx - mol.tx, p.rect.centery - mol.ty) <= 56:
+                            p.health -= 30.0 * cur_diff
+                            p.hurt_timer = 16.0
+                            sfx.play("hurt")
+
+            for fp in fire_pools[:]:
+                if not fp.update(dt_scale):
+                    fire_pools.remove(fp)
+                    continue
+                for p in players.values():
+                    if math.hypot(p.rect.centerx - fp.x, p.rect.centery - fp.y) <= fp.radius:
+                        p.health -= 0.42 * cur_diff * dt_scale
+                        p.hurt_timer = 14.0
+                        if p.hurt_sfx_cd <= 0:
+                            p.hurt_sfx_cd = 18.0
+                            sfx.play("hurt")
+                for e in enemies:
+                    if not e.fleeing and math.hypot(e.rect.centerx - fp.x, e.rect.centery - fp.y) <= fp.radius + 8:
+                        e.fire_slow_timer = 18.0
+                        e.fire_mono = fp.monochrome
+                        e.hp -= 0.035 * dt_scale
+
             for e in enemies:
                 e.update(players, walls, dt_scale)
+                if e.fleeing:
+                    continue
                 for p in players.values():
                     if e.rect.colliderect(p.rect):
-                        p.health -= 0.55 * dt_scale
+                        p.health -= 0.55 * cur_diff * dt_scale
                         p.hurt_timer = 14.0
                         if p.hurt_sfx_cd <= 0:
                             p.hurt_sfx_cd = 16.0
@@ -3224,8 +4123,9 @@ def play_game(net: LanSessionManager):
                             sy = int((p.rect.centery + e.rect.centery) * 0.5 + random.randint(-4, 4))
                             hit_sparks.append([sx, sy, 5])
                             pending_fx.append([sx, sy])
+            enemies = [e for e in enemies if e.hp > 0]
 
-            # 6. Föremål (Kaffe, Pengar, Nyckel)
+            # 6. Föremål (Kaffe, Pengar, Whisky, Nyckel)
             for p in players.values():
                 for c in coffees[:]:
                     if p.rect.colliderect(c):
@@ -3239,6 +4139,15 @@ def play_game(net: LanSessionManager):
                         p.score += 100
                         sfx.play("coin")
                         pending_sfx.append("coin")
+                for wk in whiskies[:]:
+                    if p.rect.colliderect(wk):
+                        whiskies.remove(wk)
+                        p.health -= 45.0
+                        p.hurt_timer = 14.0
+                        p.drunk_timer = float(game_settings.get("whisky_drunk_sec", 2.0)) * 60.0
+                        sfx.play("whisky")
+                        pending_sfx.append("whisky")
+                        trigger_banner("SMUGGELSPRIT! YRS...", 65)
                 for k in keys_items[:]:
                     if p.rect.colliderect(k):
                         keys_items.remove(k)
@@ -3247,18 +4156,51 @@ def play_game(net: LanSessionManager):
                         sfx.play("key")
                         pending_sfx.append("key")
 
-            # 7. Nästa kvarter om någon når upplåst utgång
-            if exit_rect and has_key and any(p.rect.colliderect(exit_rect) for p in players.values()):
+            # 7. Nästa kvarter / Bossarena / Ny loop
+            if is_boss_level and boss is None and boss_clear_timer > 0:
+                boss_clear_timer -= dt_scale
+                if boss_clear_timer <= 0:
+                    inter_res = show_silent_intertitle(
+                        ['"DET VAR SISTA DROPPEN', 'FÖR BARON BRÄNNVIN."'],
+                        subtitle=f"+$2000   •   OMGÅNG {loop_count + 2} VÄNTAR",
+                    )
+                    if inter_res == "QUIT":
+                        net.close()
+                        return "QUIT"
+                    loop_count += 1
+                    level = 1
+                    is_boss_level = False
+                    spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
+                    enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
+                    for p in players.values():
+                        p.reset_position(spawn_pos[0], spawn_pos[1])
+                    sfx.play("level_up")
+                    pending_sfx.append("level_up")
+                    trigger_banner(f"OMGÅNG {loop_count + 1} - KVARTER 1", 95)
+
+            elif (not is_boss_level) and exit_rect and has_key and any(p.rect.colliderect(exit_rect) for p in players.values()):
                 for p in players.values():
                     p.score += 200 * level
-                level += 1
-                spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, exit_rect, has_key, level_bg = build_level_geometry(level)
-                enemies, bullets, hit_sparks = [], [], []
-                for p in players.values():
-                    p.reset_position(spawn_pos[0], spawn_pos[1])
-                sfx.play("level_up")
-                pending_sfx.append("level_up")
-                trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90)
+                if level >= len(LEVEL_MAPS):
+                    is_boss_level = True
+                    spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=True, loop_count=loop_count)
+                    enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
+                    boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff()) if boss_spawn else None
+                    boss_coffee_timer = 480.0
+                    for p in players.values():
+                        p.reset_position(spawn_pos[0], spawn_pos[1])
+                    sfx.play("whistle")
+                    pending_sfx.append("whistle")
+                    trigger_banner("BARON BRÄNNVIN", 100)
+                else:
+                    level += 1
+                    spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
+                    enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
+                    for p in players.values():
+                        p.reset_position(spawn_pos[0], spawn_pos[1])
+                    sfx.play("level_up")
+                    pending_sfx.append("level_up")
+                    trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90)
 
             # 8. Ta bort utslagna spelare (om lokal spelare dör -> Game Over, Hosten migreras automatiskt till kvarvarande!)
             dead_ids = [cid for cid, p in players.items() if p.health <= 0]
@@ -3369,7 +4311,7 @@ def play_game(net: LanSessionManager):
                         new_lvl = pkt.get("level", level)
                         if new_lvl != level:
                             level = new_lvl
-                            spawn_pos, walls, floor_tiles, _, _, _, _, exit_rect, _, level_bg = build_level_geometry(level)
+                            spawn_pos, walls, floor_tiles, _, _, _, _, _, exit_rect, _, _, _, level_bg = build_level_geometry(level)
                             hit_sparks = []
                             trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90)
 
@@ -3481,10 +4423,12 @@ def play_game(net: LanSessionManager):
         pygame.draw.rect(screen, WHITE if hurt_pulse else SILVER, hud_rect, 2 if hurt_pulse else 1)
 
         lvl_name = get_level_name(level)
-        kv_txt = hud_font.render(f"KV.{level} {lvl_name}", True, SILVER)
+        hud_left_str = "BARON BRÄNNVIN" if is_boss_level else f"KV.{level} {lvl_name}"
+        kv_txt = hud_font.render(hud_left_str, True, SILVER)
 
         my_hp = int(my_player.health) if my_player else 0
         my_cash = my_player.score if my_player else last_known_score
+        my_drunk = bool(my_player and my_player.drunk_timer > 0)
         if hurt_pulse:
             liv_txt = hud_font.render(f"LIV : {my_hp}", True, BLACK)
         else:
@@ -3498,10 +4442,23 @@ def play_game(net: LanSessionManager):
         cash_x = hud_rect.right - cash_txt.get_width() - 10
         key_x = cash_x - key_txt.get_width() - 22
         liv_x = key_x - liv_txt.get_width() - 22
-        if hud_rect.left + 10 + kv_txt.get_width() + 12 > liv_x:
-            kv_txt = hud_font.render(f"KV.{level}", True, SILVER)
+
+        drunk_txt = None
+        drunk_x = liv_x
+        if my_drunk:
+            d_col = BLACK if (pulse_timer // 10) % 2 == 0 else WHITE
+            drunk_txt = hud_font.render("BERUSAD", True, d_col)
+            drunk_x = liv_x - drunk_txt.get_width() - 18
+
+        left_limit = drunk_x - 10 if my_drunk else liv_x - 12
+        if hud_rect.left + 10 + kv_txt.get_width() > left_limit:
+            kv_txt = hud_font.render("BOSS" if is_boss_level else f"KV.{level}", True, SILVER)
 
         screen.blit(kv_txt, (hud_rect.left + 10, 21))
+        if my_drunk and drunk_txt is not None:
+            if (pulse_timer // 10) % 2 == 0:
+                pygame.draw.rect(screen, SILVER, (drunk_x - 5, 17, drunk_txt.get_width() + 10, drunk_txt.get_height() + 6))
+            screen.blit(drunk_txt, (drunk_x, 21))
         if hurt_pulse:
             liv_bg = pygame.Rect(liv_x - 6, 17, liv_txt.get_width() + 12, liv_txt.get_height() + 6)
             pygame.draw.rect(screen, WHITE, liv_bg)
@@ -3519,8 +4476,12 @@ def play_game(net: LanSessionManager):
                 for gx in range(exit_rect.left + 6, exit_rect.right, 6):
                     pygame.draw.line(screen, MID_GRAY, (gx, exit_rect.top), (gx, exit_rect.bottom), 1)
 
+        for fp in fire_pools:
+            fp.draw(screen)
         for c in coffees:
             screen.blit(SPRITE_COFFEE, c.topleft)
+        for wk in whiskies:
+            screen.blit(SPRITE_WHISKY, wk.topleft)
         for m in money:
             screen.blit(SPRITE_MONEY, m.topleft)
         for k in keys_items:
@@ -3530,6 +4491,11 @@ def play_game(net: LanSessionManager):
             g.draw(screen)
         for e in enemies:
             e.draw(screen)
+        if boss is not None:
+            boss.draw(screen)
+            boss.draw_speech_bubble(screen)
+        for mol in molotovs:
+            mol.draw(screen)
         for b in bullets:
             b.draw(screen)
         for sp in hit_sparks[:]:
@@ -3543,10 +4509,28 @@ def play_game(net: LanSessionManager):
                 hit_sparks.remove(sp)
 
         for cid, p in players.items():
-            p.draw(screen, is_local=(cid == net.client_id))
+            p.draw(screen, is_local=(cid == net.client_id), show_tag=(len(players) > 1))
 
         if my_hurt:
             screen.blit(HURT_VIGNETTE_STRONG if hurt_pulse else HURT_VIGNETTE_SOFT, (0, 0))
+
+        if boss is not None:
+            bar_w = 480
+            bar_h = 18
+            bar_x = WIDTH // 2 - bar_w // 2
+            bar_y = HEIGHT - 32
+            b_lbl = hud_font.render("BARON BRÄNNVIN", True, WHITE)
+            screen.blit(b_lbl, (WIDTH // 2 - b_lbl.get_width() // 2, bar_y - 20))
+            bar_rect = pygame.Rect(bar_x, bar_y, bar_w, bar_h)
+            pygame.draw.rect(screen, (18, 18, 22), bar_rect)
+            fill_w = max(0, int((bar_w - 4) * max(0.0, boss.hp) / max(1, boss.max_hp)))
+            if fill_w > 0:
+                fill_col = SILVER if boss.hit_flash > 0 else WHITE
+                pygame.draw.rect(screen, fill_col, (bar_x + 2, bar_y + 2, fill_w, bar_h - 4))
+            for pct in (0.75, 0.50, 0.25, 0.10):
+                tx = bar_x + int(bar_w * pct)
+                pygame.draw.line(screen, BLACK, (tx, bar_y + 2), (tx, bar_y + bar_h - 3), 1)
+            pygame.draw.rect(screen, SILVER, bar_rect, 2)
 
         if level_banner_timer > 0:
             level_banner_timer -= 1
@@ -3574,7 +4558,7 @@ def main():
         elif choice == "HOST":
             net = LanSessionManager(client_id, player_name)
             if net.start_as_host():
-                res = play_game(net)
+                res = play_game(net, start_boss=START_BOSS)
                 if res == "QUIT":
                     break
             else:
