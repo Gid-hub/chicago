@@ -3538,13 +3538,13 @@ BOSS_ARENA_MAP = [
     "W..................W",
     "W..................W",
     "W...WW........WWB..W",
-    "W...WW........WW...W",
+    "W...WWF......FWW...W",
+    "W#................#W",
+    "W#................#W",
     "W..................W",
-    "W..................W",
-    "W..................W",
-    "W..................W",
-    "W..................W",
-    "W...WW........WW...W",
+    "W#................#W",
+    "W#................#W",
+    "W...WWF......FWW...W",
     "W...WW........WW...W",
     "W.P.......C........W",
     "W..................W",
@@ -4092,7 +4092,7 @@ class Boss(Enemy):
         (0.75, 2, 2),
         (0.50, 2, 4),
         (0.25, 3, 7),
-        (0.10, 4, 14),
+        (0.10, 6, 14),
     )
 
     def __init__(self, x, y, eff_diff=1.0):
@@ -4639,6 +4639,103 @@ def draw_boss_emblem(surface, cx, cy):
     surface.blit(t2, (cx - t2.get_width() // 2, cy + 6))
 
 
+def draw_boss_spotlights(surface):
+    cx = OFFSET_X + 10 * TILE_SIZE
+    cy = OFFSET_Y + int(7.5 * TILE_SIZE)
+    overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    corners = [
+        (OFFSET_X + TILE_SIZE, OFFSET_Y + TILE_SIZE),
+        (OFFSET_X + 19 * TILE_SIZE, OFFSET_Y + TILE_SIZE),
+        (OFFSET_X + TILE_SIZE, OFFSET_Y + 14 * TILE_SIZE),
+        (OFFSET_X + 19 * TILE_SIZE, OFFSET_Y + 14 * TILE_SIZE),
+    ]
+    for sx, sy in corners:
+        dx = cx - sx
+        dy = cy - sy
+        dist = max(1.0, math.hypot(dx, dy))
+        nx, ny = -dy / dist, dx / dist
+        pygame.draw.polygon(
+            overlay,
+            (235, 235, 245, 16),
+            [(sx, sy), (cx + nx * 62, cy + ny * 62), (cx - nx * 62, cy - ny * 62)],
+        )
+        pygame.draw.polygon(
+            overlay,
+            (245, 245, 255, 14),
+            [(sx, sy), (cx + nx * 30, cy + ny * 30), (cx - nx * 30, cy - ny * 30)],
+        )
+    pygame.draw.circle(overlay, (240, 240, 248, 16), (cx, cy), 96)
+    pygame.draw.circle(overlay, (250, 250, 255, 12), (cx, cy), 60)
+    surface.blit(overlay, (0, 0))
+
+
+def draw_boss_arena_props(surface):
+    # Dubbla stålrör längs norra väggen (rad 0)
+    y0 = OFFSET_Y
+    px1 = OFFSET_X + 3 * TILE_SIZE
+    px2 = OFFSET_X + 17 * TILE_SIZE
+    for py in (y0 + 10, y0 + 28):
+        pygame.draw.line(surface, (16, 16, 20), (px1, py + 2), (px2, py + 2), 4)
+        pygame.draw.line(surface, (74, 74, 84), (px1, py), (px2, py), 3)
+        pygame.draw.line(surface, SILVER, (px1, py - 1), (px2, py - 1), 1)
+
+    # Två stora nitade destillationspannor inbyggda i norra väggen
+    for scx in (OFFSET_X + 5 * TILE_SIZE + TILE_SIZE // 2, OFFSET_X + 14 * TILE_SIZE + TILE_SIZE // 2):
+        still = pygame.Rect(scx - 44, y0 + 4, 88, 30)
+        pygame.draw.rect(surface, (28, 28, 34), still, border_radius=4)
+        pygame.draw.rect(surface, SILVER, still, 2, border_radius=4)
+        for rx in range(still.left + 10, still.right - 26, 8):
+            pygame.draw.line(surface, (52, 52, 60), (rx, still.top + 4), (rx, still.bottom - 5), 2)
+        # Tryckmätare på pannan
+        gx, gy = still.right - 14, y0 + 19
+        pygame.draw.circle(surface, WHITE, (gx, gy), 7)
+        pygame.draw.circle(surface, BLACK, (gx, gy), 7, 1)
+        pygame.draw.line(surface, BLACK, (gx, gy), (gx + 4, gy - 3), 2)
+        pygame.draw.circle(surface, BLACK, (gx, gy), 1)
+
+    # Art Deco-skylt "BARONENS VALV" centrerad på norra väggen
+    cx = OFFSET_X + 10 * TILE_SIZE
+    cy = y0 + TILE_SIZE // 2
+    plaque = pygame.Rect(cx - 78, cy - 12, 156, 24)
+    pygame.draw.rect(surface, (14, 14, 18), plaque)
+    pygame.draw.rect(surface, WHITE, plaque, 2)
+    pygame.draw.rect(surface, SILVER, plaque.inflate(-4, -4), 1)
+    txt = hud_font.render("BARONENS VALV", True, WHITE)
+    if txt.get_width() > plaque.width - 14:
+        txt = pygame.transform.smoothscale(txt, (plaque.width - 14, txt.get_height()))
+    surface.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
+
+    # Extra tryckmätare på övre pelarna
+    for gx, gy in (
+        (OFFSET_X + 4 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 3 * TILE_SIZE + TILE_SIZE // 2),
+        (OFFSET_X + 15 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 3 * TILE_SIZE + TILE_SIZE // 2),
+    ):
+        pygame.draw.circle(surface, (24, 24, 28), (gx, gy), 11)
+        pygame.draw.circle(surface, SILVER, (gx, gy), 11, 2)
+        pygame.draw.circle(surface, WHITE, (gx, gy), 8)
+        pygame.draw.line(surface, BLACK, (gx, gy), (gx + 4, gy - 4), 2)
+        pygame.draw.circle(surface, BLACK, (gx, gy), 2)
+
+    # 4 hörnstrålkastare riktade mot mittemblemet
+    mid_x = OFFSET_X + 10 * TILE_SIZE
+    mid_y = OFFSET_Y + int(7.5 * TILE_SIZE)
+    for sx, sy in (
+        (OFFSET_X + TILE_SIZE, OFFSET_Y + TILE_SIZE),
+        (OFFSET_X + 19 * TILE_SIZE, OFFSET_Y + TILE_SIZE),
+        (OFFSET_X + TILE_SIZE, OFFSET_Y + 14 * TILE_SIZE),
+        (OFFSET_X + 19 * TILE_SIZE, OFFSET_Y + 14 * TILE_SIZE),
+    ):
+        dx = mid_x - sx
+        dy = mid_y - sy
+        dist = max(1.0, math.hypot(dx, dy))
+        ux, uy = dx / dist, dy / dist
+        fx = int(sx + ux * 6)
+        fy = int(sy + uy * 6)
+        pygame.draw.circle(surface, (24, 24, 28), (sx, sy), 9)
+        pygame.draw.circle(surface, SILVER, (sx, sy), 9, 2)
+        pygame.draw.circle(surface, WHITE, (fx, fy), 4)
+
+
 def draw_steam_puff(surface, cx, cy, tick_ms, seed=0):
     puff_surf = pygame.Surface((48, 64), pygame.SRCALPHA)
     t_base = (tick_ms * 0.025 + seed * 17.0) % 40.0
@@ -4816,6 +4913,13 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
         draw_lamppost_glow(level_bg, lx, ly)
     if boss_mode:
         draw_boss_emblem(level_bg, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + int(7.5 * TILE_SIZE))
+        draw_boss_spotlights(level_bg)
+        steam_vents.extend([
+            (OFFSET_X + 5 * TILE_SIZE, OFFSET_Y + TILE_SIZE + 4),
+            (OFFSET_X + 6 * TILE_SIZE, OFFSET_Y + TILE_SIZE + 4),
+            (OFFSET_X + 14 * TILE_SIZE, OFFSET_Y + TILE_SIZE + 4),
+            (OFFSET_X + 15 * TILE_SIZE, OFFSET_Y + TILE_SIZE + 4),
+        ])
     elif level_num == 4:
         draw_crosswalk_and_manhole(level_bg)
         steam_vents.append((OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 6 * TILE_SIZE + TILE_SIZE // 2))
@@ -4831,6 +4935,8 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
         level_bg.blit(wall_tile, w.topleft)
     for lx, ly in lampposts:
         draw_lamppost_fixture(level_bg, lx, ly)
+    if boss_mode:
+        draw_boss_arena_props(level_bg)
     if not boss_mode:
         if level_num == 2:
             draw_station_clock(level_bg, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2)
@@ -5150,6 +5256,9 @@ def play_game(net: LanSessionManager, start_boss=False):
                         if br[1] <= 0:
                             barrels.remove(br)
                             spills.append(pygame.Rect(br[0].x + 4, br[0].y + 4, TILE_SIZE - 8, TILE_SIZE - 8))
+                            if is_boss_level:
+                                for ox, oy in ((0, 0), (-10, -8), (10, -6), (-8, 10), (9, 8)):
+                                    hit_sparks.append([br[0].centerx + ox, br[0].centery + oy, 6, True])
                             sfx.play("boom")
                             pending_sfx.append("boom")
                             trigger_shake(7, 2.0)
@@ -5165,9 +5274,13 @@ def play_game(net: LanSessionManager, start_boss=False):
                         spills.remove(sp)
                         sfx.play("glass")
                         pending_sfx.append("glass")
-                        hit_sparks.append([sp.centerx, sp.centery, 5])
+                        if is_boss_level:
+                            for ox, oy in ((0, 0), (-8, -6), (8, 6)):
+                                hit_sparks.append([sp.centerx + ox, sp.centery + oy, 6, True])
+                        else:
+                            hit_sparks.append([sp.centerx, sp.centery, 5])
                         trigger_shake(8, 2.5)
-                        fire_pools.append(FirePool(sp.centerx, sp.centery, radius=TILE_SIZE, duration=210.0, monochrome=True))
+                        fire_pools.append(FirePool(sp.centerx, sp.centery, radius=TILE_SIZE, duration=210.0, monochrome=(not is_boss_level)))
                         if len(fire_pools) > 6:
                             fire_pools.pop(0)
                         if b in bullets: bullets.remove(b)
@@ -5215,6 +5328,12 @@ def play_game(net: LanSessionManager, start_boss=False):
                     fire_pools.append(FirePool(mol.tx, mol.ty, radius=38, duration=270.0))
                     if len(fire_pools) > 6:
                         fire_pools.pop(0)
+                    for sp in spills[:]:
+                        if math.hypot(sp.centerx - mol.tx, sp.centery - mol.ty) <= 58:
+                            spills.remove(sp)
+                            fire_pools.append(FirePool(sp.centerx, sp.centery, radius=TILE_SIZE, duration=210.0, monochrome=(not is_boss_level)))
+                            if len(fire_pools) > 6:
+                                fire_pools.pop(0)
                     for p in players.values():
                         if math.hypot(p.rect.centerx - mol.tx, p.rect.centery - mol.ty) <= 56:
                             p.health -= 30.0 * cur_diff
@@ -5658,11 +5777,14 @@ def play_game(net: LanSessionManager, start_boss=False):
         for b in bullets:
             b.draw(screen)
         for sp in hit_sparks[:]:
-            sx, sy, ttl = sp
+            sx, sy, ttl = sp[0], sp[1], sp[2]
+            is_fire = len(sp) > 3 and sp[3]
             r = (6 - ttl) * 2
-            pygame.draw.line(screen, WHITE, (sx - r, sy - r), (sx + r, sy + r), 2)
-            pygame.draw.line(screen, WHITE, (sx - r, sy + r), (sx + r, sy - r), 2)
-            pygame.draw.circle(screen, SILVER, (sx, sy), max(1, r // 2), 1)
+            c_cross = FIRE_YELLOW if is_fire else WHITE
+            c_ring = FIRE_ORANGE if is_fire else SILVER
+            pygame.draw.line(screen, c_cross, (sx - r, sy - r), (sx + r, sy + r), 2)
+            pygame.draw.line(screen, c_cross, (sx - r, sy + r), (sx + r, sy - r), 2)
+            pygame.draw.circle(screen, c_ring, (sx, sy), max(1, r // 2), 2 if is_fire else 1)
             sp[2] -= 1
             if sp[2] <= 0:
                 hit_sparks.remove(sp)
