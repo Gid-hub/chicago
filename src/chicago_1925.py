@@ -1461,10 +1461,44 @@ def create_barrel_tile(size, cracked=False):
 
 def create_spill_tile(size):
     surf = pygame.Surface((size, size), pygame.SRCALPHA)
-    pygame.draw.ellipse(surf, (18, 18, 22, 235), (4, 8, size - 8, size - 14))
-    pygame.draw.ellipse(surf, (125, 125, 138, 220), (4, 8, size - 8, size - 14), 1)
-    pygame.draw.ellipse(surf, (220, 220, 230, 230), (10, 13, 10, 5))
-    pygame.draw.circle(surf, WHITE, (24, 22), 2)
+    blob = [
+        (7, 15), (12, 9), (20, 8), (27, 11),
+        (33, 17), (31, 24), (25, 29), (18, 26),
+        (13, 30), (6, 26), (4, 20),
+    ]
+    pygame.draw.polygon(surf, (12, 12, 14, 240), blob)
+    pygame.draw.polygon(surf, (145, 145, 152, 220), blob, 1)
+    # Små stänkdroppar runt fläcken
+    for dx, dy, dr in ((32, 9, 2), (5, 10, 2), (28, 32, 2)):
+        pygame.draw.circle(surf, (12, 12, 14, 240), (dx, dy), dr)
+        pygame.draw.circle(surf, (145, 145, 152, 210), (dx, dy), dr, 1)
+    # Blanka vätskereflexer
+    pygame.draw.arc(surf, (220, 220, 228, 230), (10, 11, 13, 8), 0.3, 2.7, 2)
+    pygame.draw.circle(surf, WHITE, (25, 21), 2)
+    return surf
+
+
+def create_storeroom_door_tile(size, cracked=False):
+    surf = pygame.Surface((size, size)).convert()
+    surf.fill((18, 18, 22))
+    door = pygame.Rect(2, 2, size - 4, size - 4)
+    pygame.draw.rect(surf, (46, 46, 52), door)
+    pygame.draw.rect(surf, SILVER, door, 2)
+    for px in range(7, size - 5, 6):
+        pygame.draw.line(surf, (26, 26, 30), (px, 4), (px, size - 5), 1)
+    # Två tunga järnbeslag med nitar
+    for hy in (9, size - 13):
+        pygame.draw.rect(surf, (22, 22, 26), (3, hy, size - 6, 4))
+        pygame.draw.line(surf, SILVER, (3, hy), (size - 4, hy), 1)
+        for rx in (7, 15, 23):
+            pygame.draw.circle(surf, SILVER, (rx, hy + 2), 1)
+    # Järnhandtag / hänglås på höger sida
+    pygame.draw.rect(surf, SILVER, (size - 10, size // 2 - 4, 4, 8))
+    pygame.draw.circle(surf, WHITE, (size - 8, size // 2 - 2), 2)
+    if cracked:
+        pygame.draw.line(surf, BLACK, (8, 6), (19, 18), 2)
+        pygame.draw.line(surf, BLACK, (19, 18), (13, 31), 2)
+        pygame.draw.line(surf, BLACK, (19, 18), (29, 25), 2)
     return surf
 
 
@@ -1478,6 +1512,8 @@ TILE_WATER_FRAMES = (create_water_tile(TILE_SIZE, 0).convert(), create_water_til
 TILE_GRATE = create_grate_tile(TILE_SIZE).convert_alpha()
 TILE_CRATE = create_crate_tile(TILE_SIZE, False).convert()
 TILE_CRATE_CRACKED = create_crate_tile(TILE_SIZE, True).convert()
+TILE_STOREROOM_DOOR = create_storeroom_door_tile(TILE_SIZE, False)
+TILE_STOREROOM_DOOR_CRACKED = create_storeroom_door_tile(TILE_SIZE, True)
 TILE_BARREL = create_barrel_tile(TILE_SIZE, False).convert_alpha()
 TILE_BARREL_CRACKED = create_barrel_tile(TILE_SIZE, True).convert_alpha()
 TILE_SPILL = create_spill_tile(TILE_SIZE).convert_alpha()
@@ -3328,7 +3364,7 @@ LEVEL_MAPS = [
         "W........WWWWW.....W",
         "W..G.....W...M.....W",
         "W........W.........W",
-        "WWWW.WWWWW...WWWW..W",
+        "WWWWXWWWWW...WWWW..W",
         "W............W.....W",
         "W....M.......W..E..W",
         "W............W.....W",
@@ -3356,14 +3392,14 @@ LEVEL_MAPS = [
     [
         "WWWWWWWWWWWWWWWWWWWW",
         "WP...W.......G.....W",
-        "W....W...M.........W",
+        "W....W.....M.......W",
         "W..WWWWWW.WWWWWW...W",
         "W........C.........W",
         "WWWWF.WWWWWWW.FWWWWW",
-        "W..G..W.....W..G...W",
+        "W..G..WFFFFFW..G...W",
         "W.....W..K..W......W",
         "W.....W.....W..C...W",
-        "WWWW.FWWWWFWWWW..WWW",
+        "WWWW.FWWWWXWWWW..WWW",
         "W........W.........W",
         "W...M....W....G....W",
         "W........W.......E.W",
@@ -3373,19 +3409,19 @@ LEVEL_MAPS = [
     # Kvarter 4: Korsningen
     [
         "WWWWWWWWWWWWWWWWWWWW",
-        "WP....W......W....GW",
-        "W..G..W..C...W..K..W",
-        "W........W.........W",
-        "WWWW.WWWWWWWWWW.WWWW",
+        "W.....W......W.....W",
+        "W.K.M.WC.....W..P..W",
+        "W.....W......W.....W",
+        "WWWGWWW......WWW.WWW",
+        "W..................W",
+        "W..................W",
         "W........M.........W",
-        "W..C..........C....W",
-        "W....WW..WW..WW....W",
-        "W........M.........W",
-        "W..G..........G....W",
-        "WWWW.WWWWWWWWWW.WWWW",
-        "W........W.........W",
-        "W..M.....W.....C...W",
-        "W........W.......E.W",
+        "W..................W",
+        "W..................W",
+        "WWWGWWW......WWWGWWW",
+        "W.....W......W.....W",
+        "W..E..W.....MW.C.M.W",
+        "W.....W......W.....W",
         "WWWWWWWWWWWWWWWWWWWW",
     ],
     # Kvarter 5: Spritmagasinet
@@ -3429,7 +3465,7 @@ LEVEL_MAPS = [
         "WWWWWWWWWWWWWWWWWWWW",
         "WP......C.........GW",
         "W..WWWW##WWXWW##W..W",
-        "W..W....G......OW..W",
+        "W..W.F..G......OW..W",
         "W..#..WWWXXWWW..#..W",
         "W..X..#..M...#..X..W",
         "W..W..#......#..W..W",
@@ -3437,7 +3473,7 @@ LEVEL_MAPS = [
         "W..W..WWW##WWW..W..W",
         "W..W......C.....W..W",
         "W..WWWWWWXXWWWWWW..W",
-        "W...OG........M....W",
+        "W...OG.......FM....W",
         "W..WWWW##WWXWW##W..W",
         "W.......C........E.W",
         "WWWWWWWWWWWWWWWWWWWW",
@@ -4079,6 +4115,78 @@ class FirePool:
             pygame.draw.circle(surface, c_smoke, (cx + ((t_tick * 5) % 13 - 6), cy - r // 2), 3, 1)
 
 
+class RollingBarrel:
+    def __init__(self, row, from_left=True, speed=3.6, hp=4):
+        self.row = row
+        self.from_left = bool(from_left)
+        self.vx = float(speed if from_left else -speed)
+        self.hp = int(hp)
+        self.max_hp = int(hp)
+        self.warn_timer = 50.0
+        self.roll_phase = 0.0
+        x0 = OFFSET_X + TILE_SIZE + 2 if from_left else OFFSET_X + 18 * TILE_SIZE + 2
+        y0 = OFFSET_Y + row * TILE_SIZE + 2
+        self.fx = float(x0)
+        self.fy = float(y0)
+        self.rect = pygame.Rect(int(x0), int(y0), TILE_SIZE - 4, TILE_SIZE - 4)
+
+    def update(self, dt_scale=1.0):
+        if self.warn_timer > 0:
+            self.warn_timer = max(0.0, self.warn_timer - dt_scale)
+            return False
+        self.fx += self.vx * dt_scale
+        self.rect.x = int(round(self.fx))
+        self.roll_phase += self.vx * dt_scale * 0.14
+        if self.vx > 0 and self.rect.right >= OFFSET_X + 19 * TILE_SIZE - 1:
+            return True
+        if self.vx < 0 and self.rect.left <= OFFSET_X + TILE_SIZE + 1:
+            return True
+        return False
+
+    def draw(self, surface, tick_ms=0):
+        if self.warn_timer > 0:
+            # Färgad/vit varningspil och svag spårlinje före rullstart
+            lane = pygame.Surface((18 * TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
+            ly = TILE_SIZE // 2
+            for lx in range(6, 18 * TILE_SIZE - 10, 22):
+                pygame.draw.line(lane, (255, 165, 60, 42), (lx, ly), (lx + 11, ly), 2)
+            surface.blit(lane, (OFFSET_X + TILE_SIZE, OFFSET_Y + self.row * TILE_SIZE))
+            if (int(tick_ms // 110) % 2) == 0:
+                ax, ay = self.rect.centerx, self.rect.centery
+                d = 1 if self.from_left else -1
+                pts = [(ax + 7 * d, ay), (ax - 5 * d, ay - 8), (ax - 5 * d, ay + 8)]
+                pygame.draw.polygon(surface, FIRE_ORANGE, pts)
+                pygame.draw.polygon(surface, WHITE, pts, 1)
+            return
+
+        r = self.rect
+        # Skugga under tunnan
+        pygame.draw.ellipse(surface, (10, 10, 14), (r.left + 2, r.bottom - 5, r.width - 4, 8))
+        # Tunna liggande med axeln vertikalt (ändar uppe/nere) så den rullar åt vänster/höger
+        body = r.inflate(-4, -2)
+        pygame.draw.rect(surface, (58, 58, 62), body, border_radius=5)
+        for k in range(4):
+            s = math.sin(self.roll_phase + k * math.pi * 0.5)
+            c = math.cos(self.roll_phase + k * math.pi * 0.5)
+            if c > -0.25:
+                sx = body.centerx + int(s * (body.width // 2 - 4))
+                col = (94, 94, 102) if c > 0.3 else (34, 34, 38)
+                pygame.draw.line(surface, col, (sx, body.top + 2), (sx, body.bottom - 3), 2)
+        pygame.draw.rect(surface, SILVER, body, 2, border_radius=5)
+        # Två horisontella järnband med nitar som rullar åt vänster/höger
+        for hy in (body.top + 6, body.bottom - 10):
+            pygame.draw.rect(surface, (24, 24, 28), (body.left + 1, hy, body.width - 2, 4))
+            pygame.draw.line(surface, WHITE, (body.left + 1, hy), (body.right - 2, hy), 1)
+            for m in range(2):
+                mc = math.cos(self.roll_phase + m * math.pi)
+                if mc > -0.15:
+                    rx = body.centerx + int(math.sin(self.roll_phase + m * math.pi) * (body.width // 2 - 4))
+                    pygame.draw.circle(surface, WHITE, (rx, hy + 2), 1)
+        if self.hp <= 2:
+            pygame.draw.line(surface, BLACK, (body.left + 6, body.top + 6), (body.centerx, body.bottom - 6), 2)
+            pygame.draw.line(surface, BLACK, (body.centerx, body.bottom - 6), (body.right - 6, body.top + 8), 2)
+
+
 BOSS_TAUNTS = [
     "INGEN RÖR MIN HEMBRÄNNING!",
     "HÄR SERVERAS BARA ELDVATTEN!",
@@ -4495,15 +4603,159 @@ def draw_speakeasy_props(surface):
     surface.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
 
 
+def draw_speakeasy_bar(surface):
+    bar_x = OFFSET_X + 8 * TILE_SIZE + 2
+    bar_w = 3 * TILE_SIZE - 4
+
+    # Flaskhylla & spegel på norra väggen (rad 0, kol 8–10)
+    shelf = pygame.Rect(bar_x, OFFSET_Y + 4, bar_w, 30)
+    pygame.draw.rect(surface, (18, 18, 22), shelf)
+    pygame.draw.rect(surface, SILVER, shelf, 2)
+    pygame.draw.line(surface, (62, 62, 72), (shelf.left + 4, shelf.top + 16), (shelf.right - 4, shelf.top + 16), 1)
+    for bx in range(shelf.left + 10, shelf.right - 8, 11):
+        pygame.draw.rect(surface, (118, 118, 128), (bx, shelf.top + 7, 5, 9))
+        pygame.draw.rect(surface, WHITE, (bx + 1, shelf.top + 4, 3, 3))
+        pygame.draw.rect(surface, (90, 90, 100), (bx, shelf.top + 20, 5, 7))
+        pygame.draw.rect(surface, SILVER, (bx + 1, shelf.top + 17, 3, 3))
+
+    # Bartender bakom disken (kol 9, övre delen av rad 1)
+    bt_x = OFFSET_X + 9 * TILE_SIZE + TILE_SIZE // 2
+    bt_y = OFFSET_Y + TILE_SIZE + 10
+    # Axlar / mörk väst & vit skjorta + fluga
+    pygame.draw.ellipse(surface, (24, 24, 28), (bt_x - 11, bt_y + 1, 22, 13))
+    pygame.draw.ellipse(surface, SILVER, (bt_x - 11, bt_y + 1, 22, 13), 1)
+    pygame.draw.polygon(surface, WHITE, [(bt_x - 4, bt_y + 3), (bt_x + 4, bt_y + 3), (bt_x, bt_y + 10)])
+    pygame.draw.rect(surface, BLACK, (bt_x - 3, bt_y + 5, 6, 3))
+    # Huvud, kammat hår & mustasch
+    pygame.draw.circle(surface, (218, 218, 226), (bt_x, bt_y - 1), 6)
+    pygame.draw.arc(surface, (20, 20, 24), (bt_x - 6, bt_y - 7, 12, 8), 0.1, math.pi - 0.1, 3)
+    pygame.draw.line(surface, BLACK, (bt_x - 3, bt_y + 1), (bt_x + 3, bt_y + 1), 1)
+
+    # Polerad bardisk (kol 8–10, nedre halvan av rad 1)
+    counter = pygame.Rect(bar_x, OFFSET_Y + TILE_SIZE + 18, bar_w, 16)
+    pygame.draw.rect(surface, (44, 44, 50), counter, border_radius=2)
+    pygame.draw.rect(surface, WHITE, counter, 2, border_radius=2)
+    pygame.draw.line(surface, SILVER, (counter.left + 3, counter.top + 4), (counter.right - 3, counter.top + 4), 1)
+    # Glas & liten kassaapparat på disken
+    for gx in (counter.left + 14, counter.left + 26, counter.left + 64):
+        pygame.draw.circle(surface, WHITE, (gx, counter.centery + 2), 2)
+    pygame.draw.rect(surface, (24, 24, 28), (counter.right - 18, counter.top + 4, 12, 9))
+    pygame.draw.rect(surface, SILVER, (counter.right - 18, counter.top + 4, 12, 9), 1)
+
+    # 3 runda barstolar framför disken
+    for sc in (8, 9, 10):
+        sx = OFFSET_X + sc * TILE_SIZE + TILE_SIZE // 2
+        sy = OFFSET_Y + 2 * TILE_SIZE + 1
+        pygame.draw.circle(surface, (12, 12, 16), (sx + 1, sy + 2), 5)
+        pygame.draw.circle(surface, (36, 36, 42), (sx, sy), 5)
+        pygame.draw.circle(surface, SILVER, (sx, sy), 5, 1)
+
+
+def draw_speakeasy_table(surface, x, y):
+    # Långbord (2x1 rutor: 76x38 px) som går att gå runt
+    pygame.draw.rect(surface, (10, 10, 14), (x + 8, y + 12, 64, 20), border_radius=3)
+    # 6 runda stolar längs långsidorna
+    for cx_s in (x + 16, x + 38, x + 60):
+        for cy_s in (y + 5, y + 32):
+            pygame.draw.circle(surface, (12, 12, 16), (cx_s + 1, cy_s + 1), 4)
+            pygame.draw.circle(surface, (34, 34, 40), (cx_s, cy_s), 4)
+            pygame.draw.circle(surface, SILVER, (cx_s, cy_s), 4, 1)
+    # Bordsskiva med planklinjer & glas
+    top = pygame.Rect(x + 6, y + 9, 64, 20)
+    pygame.draw.rect(surface, (46, 46, 52), top, border_radius=2)
+    pygame.draw.rect(surface, SILVER, top, 2, border_radius=2)
+    pygame.draw.line(surface, (30, 30, 34), (top.left + 3, top.centery), (top.right - 3, top.centery), 1)
+    for gx, gy in ((x + 19, y + 16), (x + 36, y + 21), (x + 56, y + 17)):
+        pygame.draw.circle(surface, WHITE, (gx, gy), 2)
+
+
 def draw_crosswalk_and_manhole(surface):
-    for col in (3, 16):
+    # 4 trottoarkvarter i dämpad betong runt byggnaderna
+    quads = (
+        (1, 1, 7, 5),
+        (12, 1, 7, 5),
+        (1, 9, 7, 5),
+        (12, 9, 7, 5),
+    )
+    for qc, qr, qw, qh in quads:
+        rx = OFFSET_X + qc * TILE_SIZE
+        ry = OFFSET_Y + qr * TILE_SIZE
+        rw = qw * TILE_SIZE
+        rh = qh * TILE_SIZE
+        pygame.draw.rect(surface, (38, 38, 44), (rx, ry, rw, rh))
+        for c in range(qc + 1, qc + qw):
+            sx = OFFSET_X + c * TILE_SIZE
+            pygame.draw.line(surface, (28, 28, 34), (sx, ry), (sx, ry + rh), 1)
+        for r in range(qr + 1, qr + qh):
+            sy = OFFSET_Y + r * TILE_SIZE
+            pygame.draw.line(surface, (28, 28, 34), (rx, sy), (rx + rw, sy), 1)
+
+    # Inomhusgolv (träplankor) i de 4 ihåliga hörnbyggnaderna
+    for bc, br, bw, bh in ((1, 1, 5, 3), (14, 1, 5, 3), (1, 11, 5, 3), (14, 11, 5, 3)):
+        ix = OFFSET_X + bc * TILE_SIZE
+        iy = OFFSET_Y + br * TILE_SIZE
+        iw = bw * TILE_SIZE
+        ih = bh * TILE_SIZE
+        pygame.draw.rect(surface, (22, 22, 26), (ix, iy, iw, ih))
+        for py in range(iy + 4, iy + ih, 8):
+            pygame.draw.line(surface, (16, 16, 20), (ix, py), (ix + iw - 1, py), 1)
+
+    # Två korsande asfaltsvägar (E–V rader 6–8, N–S kolumner 8–11)
+    road_h = pygame.Rect(OFFSET_X + TILE_SIZE, OFFSET_Y + 6 * TILE_SIZE, 18 * TILE_SIZE, 3 * TILE_SIZE)
+    road_v = pygame.Rect(OFFSET_X + 8 * TILE_SIZE, OFFSET_Y + TILE_SIZE, 4 * TILE_SIZE, 13 * TILE_SIZE)
+    pygame.draw.rect(surface, (20, 20, 24), road_h)
+    pygame.draw.rect(surface, (20, 20, 24), road_v)
+
+    # Trottoarkanter + diskreta skuggor mot vägen
+    curb = (74, 74, 84)
+    # Horisontella trottoarkanter längs rad 6 och rad 9
+    for rx1, rx2 in ((OFFSET_X + TILE_SIZE, OFFSET_X + 8 * TILE_SIZE), (OFFSET_X + 12 * TILE_SIZE, OFFSET_X + 19 * TILE_SIZE)):
+        pygame.draw.line(surface, curb, (rx1, road_h.top), (rx2, road_h.top), 2)
+        pygame.draw.line(surface, (12, 12, 16), (rx1, road_h.top + 2), (rx2, road_h.top + 2), 2)
+        pygame.draw.line(surface, curb, (rx1, road_h.bottom), (rx2, road_h.bottom), 2)
+    # Vertikala trottoarkanter längs kol 8 och kol 12
+    for ry1, ry2 in ((OFFSET_Y + TILE_SIZE, OFFSET_Y + 6 * TILE_SIZE), (OFFSET_Y + 9 * TILE_SIZE, OFFSET_Y + 14 * TILE_SIZE)):
+        pygame.draw.line(surface, curb, (road_v.left, ry1), (road_v.left, ry2), 2)
+        pygame.draw.line(surface, curb, (road_v.right, ry1), (road_v.right, ry2), 2)
+
+    # Streckade mittlinjer på vägarna
+    lane_col = (68, 68, 78)
+    yc = OFFSET_Y + 7 * TILE_SIZE + TILE_SIZE // 2
+    for x1, x2 in ((OFFSET_X + TILE_SIZE + 8, OFFSET_X + 7 * TILE_SIZE - 8), (OFFSET_X + 13 * TILE_SIZE + 8, OFFSET_X + 19 * TILE_SIZE - 8)):
+        for lx in range(x1, x2 - 8, 20):
+            pygame.draw.line(surface, lane_col, (lx, yc), (lx + 11, yc), 2)
+    xc = OFFSET_X + 10 * TILE_SIZE
+    for y1, y2 in ((OFFSET_Y + TILE_SIZE + 8, OFFSET_Y + 5 * TILE_SIZE - 8), (OFFSET_Y + 10 * TILE_SIZE + 8, OFFSET_Y + 14 * TILE_SIZE - 8)):
+        for ly in range(y1, y2 - 8, 20):
+            pygame.draw.line(surface, lane_col, (xc, ly), (xc, ly + 11), 2)
+
+    # 4 övergångsställen som korsar bilvägarna runt korsningen
+    stripe_col = (72, 72, 82)
+    for col in (7, 12):
         x0 = OFFSET_X + col * TILE_SIZE + 4
-        for row in range(5, 10):
-            y0 = OFFSET_Y + row * TILE_SIZE + 6
-            pygame.draw.rect(surface, (44, 44, 52), (x0, y0, TILE_SIZE - 8, 10))
-            pygame.draw.rect(surface, (44, 44, 52), (x0, y0 + 18, TILE_SIZE - 8, 10))
-    mx = OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2
-    my = OFFSET_Y + 6 * TILE_SIZE + TILE_SIZE // 2
+        for row in range(6, 9):
+            y0 = OFFSET_Y + row * TILE_SIZE + 5
+            pygame.draw.rect(surface, stripe_col, (x0, y0, TILE_SIZE - 8, 9))
+            pygame.draw.rect(surface, stripe_col, (x0, y0 + 18, TILE_SIZE - 8, 9))
+    for row in (5, 9):
+        y0 = OFFSET_Y + row * TILE_SIZE + 4
+        for col in range(8, 12):
+            x0 = OFFSET_X + col * TILE_SIZE + 5
+            pygame.draw.rect(surface, stripe_col, (x0, y0, 9, TILE_SIZE - 8))
+            pygame.draw.rect(surface, stripe_col, (x0 + 18, y0, 9, TILE_SIZE - 8))
+
+    # Strålkastarkäglor från den parkerade bilen vid (14, 6)–(15, 6) åt vänster
+    cx = OFFSET_X + 14 * TILE_SIZE + 4
+    cy = OFFSET_Y + 6 * TILE_SIZE + TILE_SIZE // 2
+    beam_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    for ly in (cy - 9, cy + 9):
+        pygame.draw.polygon(beam_surf, (230, 230, 242, 24), [(cx, ly), (cx - 175, ly - 24), (cx - 175, ly + 24)])
+        pygame.draw.polygon(beam_surf, (245, 245, 255, 18), [(cx, ly), (cx - 110, ly - 11), (cx - 110, ly + 11)])
+    surface.blit(beam_surf, (0, 0))
+
+    # Diskret brunnslock på nedre vägavsnittet vid (10, 12)
+    mx = OFFSET_X + 10 * TILE_SIZE + TILE_SIZE // 2
+    my = OFFSET_Y + 12 * TILE_SIZE + TILE_SIZE // 2
     pygame.draw.circle(surface, (28, 28, 33), (mx, my), 15)
     pygame.draw.circle(surface, (76, 76, 86), (mx, my), 15, 2)
     pygame.draw.circle(surface, (56, 56, 64), (mx, my), 11, 1)
@@ -4736,6 +4988,321 @@ def draw_boss_arena_props(surface):
         pygame.draw.circle(surface, WHITE, (fx, fy), 4)
 
 
+def _draw_noir_plaque(surface, cx, cy, text, width=156):
+    rect = pygame.Rect(cx - width // 2, cy - 11, width, 22)
+    pygame.draw.rect(surface, (14, 14, 18), rect)
+    pygame.draw.rect(surface, WHITE, rect, 2)
+    pygame.draw.rect(surface, SILVER, rect.inflate(-4, -4), 1)
+    for rx in (rect.left + 5, rect.right - 6):
+        pygame.draw.circle(surface, SILVER, (rx, cy), 1)
+    txt = hud_font.render(text, True, WHITE)
+    if txt.get_width() > width - 16:
+        txt = pygame.transform.smoothscale(txt, (width - 16, txt.get_height()))
+    surface.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
+
+
+def draw_alley_floor_props(surface):
+    # Diskret dagvattenbrunn vid (11, 5)
+    gx = OFFSET_X + 11 * TILE_SIZE + 7
+    gy = OFFSET_Y + 5 * TILE_SIZE + 7
+    grate = pygame.Rect(gx, gy, 24, 24)
+    pygame.draw.rect(surface, (24, 24, 28), grate)
+    pygame.draw.rect(surface, (62, 62, 70), grate, 1)
+    for bx in range(gx + 5, gx + 21, 4):
+        pygame.draw.line(surface, (14, 14, 18), (bx, gy + 3), (bx, gy + 20), 2)
+
+    # Två plåtsoptunnor i grändvrårna längs vänstra tegelväggen
+    for tx, ty in (
+        (OFFSET_X + TILE_SIZE + 10, OFFSET_Y + 5 * TILE_SIZE + 10),
+        (OFFSET_X + TILE_SIZE + 10, OFFSET_Y + 13 * TILE_SIZE + 28),
+    ):
+        pygame.draw.circle(surface, (10, 10, 14), (tx + 2, ty + 2), 8)
+        pygame.draw.circle(surface, (34, 34, 40), (tx, ty), 7)
+        pygame.draw.circle(surface, SILVER, (tx, ty), 7, 1)
+        pygame.draw.circle(surface, (52, 52, 60), (tx, ty), 4, 1)
+        pygame.draw.line(surface, SILVER, (tx - 3, ty), (tx + 3, ty), 1)
+
+    # Strålkastarkäglor från den parkerade 1920-talsbilen vid (17, 1)–(18, 1)
+    cx = OFFSET_X + 17 * TILE_SIZE + 4
+    cy = OFFSET_Y + TILE_SIZE + TILE_SIZE // 2
+    beam_surf = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    for ly in (cy - 9, cy + 9):
+        pygame.draw.polygon(
+            beam_surf,
+            (230, 230, 242, 24),
+            [(cx, ly), (cx - 175, ly - 24), (cx - 175, ly + 24)],
+        )
+        pygame.draw.polygon(
+            beam_surf,
+            (245, 245, 255, 18),
+            [(cx, ly), (cx - 110, ly - 11), (cx - 110, ly + 11)],
+        )
+    surface.blit(beam_surf, (0, 0))
+
+
+def draw_alley_wall_props(surface):
+    _draw_noir_plaque(surface, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2, "BRUKSGRÄND", width=140)
+    # Två slitna 1920-talsaffischer på tegelväggar
+    for wx, wy in (
+        (OFFSET_X + 7 * TILE_SIZE + 10, OFFSET_Y + 4 * TILE_SIZE + 8),
+        (OFFSET_X + 14 * TILE_SIZE + 10, OFFSET_Y + 10 * TILE_SIZE + 8),
+    ):
+        poster = pygame.Rect(wx, wy, 18, 22)
+        pygame.draw.rect(surface, (126, 126, 134), poster)
+        pygame.draw.rect(surface, (42, 42, 48), poster, 1)
+        pygame.draw.line(surface, (24, 24, 28), (wx + 3, wy + 5), (wx + 14, wy + 5), 2)
+        for ly in (10, 14, 18):
+            pygame.draw.line(surface, (48, 48, 56), (wx + 3, wy + ly), (wx + 13, wy + ly), 1)
+
+
+def draw_alley_car(surface, x, y):
+    # Parkerad 1920-talsbil (2x1 rutor: 76x38 px) riktad åt vänster
+    pygame.draw.rect(surface, (10, 10, 14), (x + 4, y + 6, 70, 30), border_radius=5)
+    # Skärmar & fotsteg
+    for wy in (y + 3, y + 31):
+        pygame.draw.rect(surface, (22, 22, 26), (x + 6, wy, 16, 4), border_radius=2)
+        pygame.draw.rect(surface, (22, 22, 26), (x + 48, wy, 16, 4), border_radius=2)
+        pygame.draw.line(surface, SILVER, (x + 22, wy + (1 if wy == y + 3 else 2)), (x + 48, wy + (1 if wy == y + 3 else 2)), 1)
+    # Motorhuv (vänster)
+    hood = pygame.Rect(x + 5, y + 8, 22, 22)
+    pygame.draw.rect(surface, (28, 28, 34), hood, border_radius=3)
+    pygame.draw.rect(surface, SILVER, hood, 1, border_radius=3)
+    pygame.draw.line(surface, (66, 66, 76), (x + 7, y + 19), (x + 26, y + 19), 1)
+    pygame.draw.line(surface, WHITE, (x + 5, y + 12), (x + 5, y + 26), 2)
+    # Tända strålkastare framtill
+    for ly in (y + 10, y + 28):
+        pygame.draw.circle(surface, WHITE, (x + 4, ly), 3)
+    # Kupé / tak
+    cab = pygame.Rect(x + 27, y + 6, 37, 26)
+    pygame.draw.rect(surface, (38, 38, 46), cab, border_radius=3)
+    pygame.draw.rect(surface, SILVER, cab, 2, border_radius=3)
+    pygame.draw.rect(surface, (18, 18, 22), (x + 29, y + 9, 4, 20))
+    pygame.draw.rect(surface, (18, 18, 22), (x + 57, y + 10, 4, 18))
+    # Reservhjul bak
+    pygame.draw.rect(surface, (20, 20, 24), (x + 64, y + 12, 5, 14), border_radius=2)
+    pygame.draw.rect(surface, SILVER, (x + 64, y + 12, 5, 14), 1, border_radius=2)
+
+
+def draw_alley_overhead_wires(surface):
+    for (x1, y1), (x2, y2), sag in (
+        ((OFFSET_X + TILE_SIZE, OFFSET_Y + 4 * TILE_SIZE + 14), (OFFSET_X + 9 * TILE_SIZE + 18, OFFSET_Y + 2 * TILE_SIZE + 10), 18),
+        ((OFFSET_X + 13 * TILE_SIZE + 18, OFFSET_Y + 7 * TILE_SIZE + 16), (OFFSET_X + 19 * TILE_SIZE, OFFSET_Y + 10 * TILE_SIZE + 14), 16),
+    ):
+        pts = []
+        for i in range(9):
+            t = i / 8.0
+            px = int(x1 + (x2 - x1) * t)
+            py = int(y1 + (y2 - y1) * t + sag * 4.0 * t * (1.0 - t))
+            pts.append((px, py))
+        pygame.draw.lines(surface, (18, 18, 22), False, pts, 2)
+        pygame.draw.lines(surface, (56, 56, 66), False, [(px, py - 1) for px, py in pts], 1)
+
+
+def draw_warehouse_floor_props(surface):
+    track_col = (42, 42, 52)
+
+    def _draw_tire_path(pts):
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            if y0 == y1:
+                xa, xb = min(x0, x1), max(x0, x1)
+                for dx in range(xa, xb, 14):
+                    ex = min(xb, dx + 8)
+                    pygame.draw.line(surface, track_col, (dx, y0 - 5), (ex, y0 - 5), 1)
+                    pygame.draw.line(surface, track_col, (dx, y0 + 5), (ex, y0 + 5), 1)
+            elif x0 == x1:
+                ya, yb = min(y0, y1), max(y0, y1)
+                for dy in range(ya, yb, 14):
+                    ey = min(yb, dy + 8)
+                    pygame.draw.line(surface, track_col, (x0 - 5, dy), (x0 - 5, ey), 1)
+                    pygame.draw.line(surface, track_col, (x0 + 5, dy), (x0 + 5, ey), 1)
+
+    ym5 = OFFSET_Y + 5 * TILE_SIZE + TILE_SIZE // 2
+    ym7 = OFFSET_Y + 7 * TILE_SIZE + TILE_SIZE // 2
+    ym9 = OFFSET_Y + 9 * TILE_SIZE + TILE_SIZE // 2
+
+    # Rutt 1: Från LASTZON västerut via vänster korridor upp till gaffeltrucken vid (5, 4)
+    _draw_tire_path([
+        (OFFSET_X + 8 * TILE_SIZE + 4, ym7),
+        (OFFSET_X + 2 * TILE_SIZE + TILE_SIZE // 2, ym7),
+        (OFFSET_X + 2 * TILE_SIZE + TILE_SIZE // 2, ym5),
+        (OFFSET_X + 5 * TILE_SIZE + TILE_SIZE // 2, ym5),
+        (OFFSET_X + 5 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 4 * TILE_SIZE + TILE_SIZE - 4),
+    ])
+
+    # Rutt 2: Från LASTZON österut ner genom öppningen till lådan vid (7, 10)
+    _draw_tire_path([
+        (OFFSET_X + 11 * TILE_SIZE - 4, ym7),
+        (OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2, ym7),
+        (OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2, ym9),
+        (OFFSET_X + 7 * TILE_SIZE + TILE_SIZE // 2, ym9),
+        (OFFSET_X + 7 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 10 * TILE_SIZE),
+    ])
+
+    # Diskret schablonmålad lastzon i mittkorset (kol 8–10, rad 7)
+    lz = pygame.Rect(OFFSET_X + 8 * TILE_SIZE + 4, OFFSET_Y + 7 * TILE_SIZE + 4, 3 * TILE_SIZE - 8, TILE_SIZE - 8)
+    for sx in range(lz.left, lz.right - 4, 12):
+        pygame.draw.line(surface, (46, 46, 54), (sx, lz.top), (sx + 7, lz.top), 1)
+        pygame.draw.line(surface, (46, 46, 54), (sx, lz.bottom), (sx + 7, lz.bottom), 1)
+    for sy in range(lz.top, lz.bottom - 2, 10):
+        pygame.draw.line(surface, (46, 46, 54), (lz.left, sy), (lz.left, sy + 5), 1)
+        pygame.draw.line(surface, (46, 46, 54), (lz.right, sy), (lz.right, sy + 5), 1)
+    lbl = hud_font.render("LASTZON", True, (64, 64, 72))
+    surface.blit(lbl, (lz.centerx - lbl.get_width() // 2, lz.centery - lbl.get_height() // 2))
+
+
+def draw_warehouse_wall_props(surface):
+    _draw_noir_plaque(surface, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2, "LAGER NR 5", width=132)
+    for label, col, row in (("01", 4, 2), ("02", 10, 6), ("03", 10, 10)):
+        cx = OFFSET_X + col * TILE_SIZE + TILE_SIZE // 2
+        cy = OFFSET_Y + row * TILE_SIZE + TILE_SIZE // 2
+        st = hud_font.render(label, True, (110, 110, 120))
+        surface.blit(st, (cx - st.get_width() // 2, cy - st.get_height() // 2))
+
+
+def draw_warehouse_forklift(surface, x, y):
+    # Skugga under gaffeltrucken (2x1 rutor: 76x38 px)
+    pygame.draw.rect(surface, (10, 10, 14), (x + 3, y + 6, 70, 30), border_radius=4)
+    # 4 mörka gummihjul
+    for wx, wy in ((x + 7, y + 2), (x + 30, y + 2), (x + 7, y + 32), (x + 30, y + 32)):
+        pygame.draw.rect(surface, (14, 14, 18), (wx, wy, 9, 4), border_radius=1)
+        pygame.draw.rect(surface, (62, 62, 72), (wx, wy, 9, 4), 1, border_radius=1)
+    # Motvikt + chassi (vänstra delen)
+    body = pygame.Rect(x + 2, y + 5, 40, 28)
+    pygame.draw.rect(surface, (34, 34, 40), body, border_radius=4)
+    pygame.draw.rect(surface, SILVER, body, 2, border_radius=4)
+    # Bakre motviktslinjer
+    pygame.draw.line(surface, (76, 76, 88), (x + 7, y + 9), (x + 7, y + 28), 2)
+    # Förarsäte + ratt + skyddsbur
+    pygame.draw.rect(surface, (20, 20, 24), (x + 13, y + 11, 12, 16), border_radius=2)
+    pygame.draw.circle(surface, SILVER, (x + 31, y + 19), 5, 1)
+    pygame.draw.line(surface, (82, 82, 92), (x + 11, y + 8), (x + 37, y + 8), 1)
+    pygame.draw.line(surface, (82, 82, 92), (x + 11, y + 29), (x + 37, y + 29), 1)
+    # Stativ / mast
+    pygame.draw.rect(surface, WHITE, (x + 41, y + 4, 3, 30))
+    # Dubbla stålgafflar + träpall
+    for fy in (y + 10, y + 25):
+        pygame.draw.rect(surface, SILVER, (x + 44, fy, 29, 3))
+    pallet = pygame.Rect(x + 49, y + 7, 21, 24)
+    pygame.draw.rect(surface, (48, 48, 52), pallet)
+    pygame.draw.rect(surface, SILVER, pallet, 1)
+    for py in (y + 11, y + 17, y + 23, y + 28):
+        pygame.draw.line(surface, (26, 26, 30), (x + 50, py), (x + 69, py), 2)
+
+
+def draw_spiral_floor_props(surface):
+    # Art Deco-golvram längs den inre korridoren
+    cor = pygame.Rect(
+        OFFSET_X + 4 * TILE_SIZE + 12,
+        OFFSET_Y + 3 * TILE_SIZE + 12,
+        12 * TILE_SIZE - 24,
+        7 * TILE_SIZE - 24,
+    )
+    pygame.draw.rect(surface, (38, 38, 46), cor, 1)
+    pygame.draw.rect(surface, (28, 28, 34), cor.inflate(-8, -8), 1)
+    for dx, dy in ((cor.left, cor.top), (cor.right, cor.top), (cor.left, cor.bottom), (cor.right, cor.bottom)):
+        pygame.draw.polygon(surface, (52, 52, 62), [(dx, dy - 4), (dx + 4, dy), (dx, dy + 4), (dx - 4, dy)])
+
+    cx = OFFSET_X + int(9.5 * TILE_SIZE)
+    cy = OFFSET_Y + int(6.5 * TILE_SIZE)
+    glow = pygame.Surface((128, 128), pygame.SRCALPHA)
+    pygame.draw.circle(glow, (235, 235, 245, 20), (64, 64), 58)
+    surface.blit(glow, (cx - 64, cy - 64))
+    for col, row in ((6, 4), (13, 4), (6, 8), (13, 8)):
+        lx = OFFSET_X + col * TILE_SIZE + TILE_SIZE // 2
+        ly = OFFSET_Y + row * TILE_SIZE + TILE_SIZE // 2
+        sg = pygame.Surface((96, 96), pygame.SRCALPHA)
+        pygame.draw.circle(sg, (235, 235, 245, 24), (48, 48), 46)
+        pygame.draw.circle(sg, (250, 250, 255, 34), (48, 48), 24)
+        surface.blit(sg, (lx - 48, ly - 48))
+    oct_pts = [
+        (cx + int(math.cos(math.radians(i * 45 + 22.5)) * 52), cy + int(math.sin(math.radians(i * 45 + 22.5)) * 52))
+        for i in range(8)
+    ]
+    pygame.draw.polygon(surface, (44, 44, 52), oct_pts, 1)
+    for rad, col in ((46, (64, 64, 74)), (34, (44, 44, 52)), (20, (64, 64, 74))):
+        pygame.draw.circle(surface, col, (cx, cy), rad, 1)
+    for i in range(8):
+        ang = math.radians(i * 45)
+        pygame.draw.line(
+            surface,
+            (64, 64, 74),
+            (cx + int(math.cos(ang) * 20), cy + int(math.sin(ang) * 20)),
+            (cx + int(math.cos(ang) * 46), cy + int(math.sin(ang) * 46)),
+            1,
+        )
+
+
+def _draw_wall_lantern(surface, sx, sy):
+    # Art Deco-vägglykta (14x24 px) med glödande vit kupa
+    pygame.draw.rect(surface, (20, 20, 24), (sx - 7, sy - 12, 14, 24), border_radius=2)
+    pygame.draw.rect(surface, SILVER, (sx - 7, sy - 12, 14, 24), 1, border_radius=2)
+    pygame.draw.rect(surface, WHITE, (sx - 5, sy - 6, 10, 12), border_radius=2)
+    pygame.draw.line(surface, (110, 110, 122), (sx - 2, sy - 6), (sx - 2, sy + 5), 1)
+    pygame.draw.line(surface, (110, 110, 122), (sx + 2, sy - 6), (sx + 2, sy + 5), 1)
+    pygame.draw.rect(surface, SILVER, (sx - 6, sy - 10, 12, 3))
+    pygame.draw.rect(surface, SILVER, (sx - 6, sy + 7, 12, 3))
+
+
+def draw_spiral_wall_props(surface):
+    _draw_noir_plaque(surface, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2, "SYNDIKATETS KÄRNA", width=176)
+    for col, row in ((6, 4), (13, 4), (6, 8), (13, 8)):
+        _draw_wall_lantern(surface, OFFSET_X + col * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + row * TILE_SIZE + TILE_SIZE // 2)
+
+
+def draw_bank_floor_glow(surface):
+    for col in (3, 16):
+        lx = OFFSET_X + col * TILE_SIZE + TILE_SIZE // 2
+        ly = OFFSET_Y + TILE_SIZE // 2
+        sg = pygame.Surface((96, 96), pygame.SRCALPHA)
+        pygame.draw.circle(sg, (235, 235, 245, 22), (48, 48), 46)
+        pygame.draw.circle(sg, (250, 250, 255, 30), (48, 48), 24)
+        surface.blit(sg, (lx - 48, ly - 48))
+
+
+def draw_bank_props(surface):
+    _draw_noir_plaque(surface, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2, "FINSPÅNGS BANK", width=164)
+    # Stor rund kassavalvsdörr på norra väggen bredvid skylten (kol 6, rad 0)
+    vx = OFFSET_X + 6 * TILE_SIZE + TILE_SIZE // 2
+    vy = OFFSET_Y + TILE_SIZE // 2
+    frame = pygame.Rect(vx - 17, vy - 17, 34, 34)
+    pygame.draw.rect(surface, (26, 26, 32), frame, border_radius=2)
+    pygame.draw.rect(surface, SILVER, frame, 2, border_radius=2)
+    for bx, by in ((frame.left + 3, frame.top + 3), (frame.right - 4, frame.top + 3), (frame.left + 3, frame.bottom - 4), (frame.right - 4, frame.bottom - 4)):
+        pygame.draw.circle(surface, SILVER, (bx, by), 1)
+    pygame.draw.circle(surface, (42, 42, 50), (vx, vy), 14)
+    pygame.draw.circle(surface, WHITE, (vx, vy), 14, 2)
+    pygame.draw.circle(surface, SILVER, (vx, vy), 10, 1)
+    # Gångjärn på vänster sida + låsratt med 4 ekrar i mitten
+    pygame.draw.rect(surface, SILVER, (vx - 15, vy - 7, 3, 14))
+    for i in range(4):
+        ang = math.radians(i * 45)
+        pygame.draw.line(surface, WHITE, (vx - int(math.cos(ang) * 6), vy - int(math.sin(ang) * 6)), (vx + int(math.cos(ang) * 6), vy + int(math.sin(ang) * 6)), 1)
+    pygame.draw.circle(surface, SILVER, (vx, vy), 6, 1)
+    pygame.draw.circle(surface, BLACK, (vx, vy), 2)
+    # Två Art Deco-vägglyktor på norra väggen
+    for col in (3, 16):
+        _draw_wall_lantern(surface, OFFSET_X + col * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + TILE_SIZE // 2)
+
+
+def draw_harbor_props(surface):
+    _draw_noir_plaque(surface, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2, "HAMNKAJEN", width=132)
+    # 6 förtöjningspollare i gjutjärn längs kajkanten
+    for bx, by in (
+        (OFFSET_X + 5 * TILE_SIZE + 31, OFFSET_Y + 2 * TILE_SIZE + 19),
+        (OFFSET_X + 9 * TILE_SIZE + 7, OFFSET_Y + 2 * TILE_SIZE + 19),
+        (OFFSET_X + 5 * TILE_SIZE + 19, OFFSET_Y + 10 * TILE_SIZE + 6),
+        (OFFSET_X + 14 * TILE_SIZE + 19, OFFSET_Y + 10 * TILE_SIZE + 6),
+        (OFFSET_X + 8 * TILE_SIZE + 31, OFFSET_Y + 12 * TILE_SIZE + 19),
+        (OFFSET_X + 13 * TILE_SIZE + 7, OFFSET_Y + 12 * TILE_SIZE + 19),
+    ):
+        pygame.draw.circle(surface, (10, 10, 14), (bx + 2, by + 2), 6)
+        pygame.draw.rect(surface, (26, 26, 32), (bx - 6, by - 6, 12, 12), border_radius=2)
+        pygame.draw.arc(surface, (92, 92, 102), (bx - 7, by - 7, 14, 14), 0.2, math.pi + 0.5, 1)
+        pygame.draw.circle(surface, (48, 48, 56), (bx, by), 5)
+        pygame.draw.circle(surface, SILVER, (bx, by), 5, 1)
+        pygame.draw.circle(surface, WHITE, (bx, by), 1)
+
+
 def draw_steam_puff(surface, cx, cy, tick_ms, seed=0):
     puff_surf = pygame.Surface((48, 64), pygame.SRCALPHA)
     t_base = (tick_ms * 0.025 + seed * 17.0) % 40.0
@@ -4748,6 +5315,53 @@ def draw_steam_puff(surface, cx, cy, tick_ms, seed=0):
         if alpha > 0:
             pygame.draw.circle(puff_surf, (220, 220, 232, alpha), (px, py), rad)
     surface.blit(puff_surf, (cx - 24, cy - 56))
+
+
+_RAIN_W = 20 * TILE_SIZE
+_RAIN_H = 15 * TILE_SIZE
+_RAIN_RNG = random.Random(192501)
+_RAIN_DROPS = [
+    (
+        _RAIN_RNG.uniform(0, _RAIN_W),
+        _RAIN_RNG.uniform(0, _RAIN_H),
+        _RAIN_RNG.uniform(0.32, 0.56),
+        _RAIN_RNG.randint(9, 16),
+        i < 30,
+    )
+    for i in range(75)
+]
+_RAIN_SPLASHES = [
+    (
+        _RAIN_RNG.randint(TILE_SIZE + 8, 19 * TILE_SIZE - 8),
+        _RAIN_RNG.randint(TILE_SIZE + 8, 14 * TILE_SIZE - 8),
+        _RAIN_RNG.uniform(0.0, 1.0),
+    )
+    for _ in range(14)
+]
+_RAIN_SURF = None
+
+
+def draw_alley_rain(surface, tick_ms):
+    global _RAIN_SURF
+    if _RAIN_SURF is None:
+        _RAIN_SURF = pygame.Surface((_RAIN_W, _RAIN_H), pygame.SRCALPHA)
+    cycle = tick_ms % 14000
+    flash_alpha = 42 if 12000 <= cycle < 12090 else (24 if 12150 <= cycle < 12260 else 0)
+    _RAIN_SURF.fill((235, 235, 248, flash_alpha) if flash_alpha else (0, 0, 0, 0))
+    for x0, y0, spd, ln, is_fg in _RAIN_DROPS:
+        dist = tick_ms * spd
+        rx = (x0 - 0.28 * dist) % _RAIN_W
+        ry = (y0 + dist) % _RAIN_H
+        col = (220, 220, 232, 70) if is_fg else (175, 175, 188, 42)
+        pygame.draw.line(_RAIN_SURF, col, (int(rx), int(ry)), (int(rx - 0.28 * ln), int(ry + ln)), 1)
+    for sx, sy, phase in _RAIN_SPLASHES:
+        prog = (tick_ms * 0.0022 + phase) % 1.0
+        if prog < 0.45:
+            rad = 2 + int(prog * 9)
+            alpha = int(72 * (1.0 - prog / 0.45))
+            if alpha > 0:
+                pygame.draw.ellipse(_RAIN_SURF, (195, 195, 208, alpha), (sx - rad, sy - max(1, rad // 2), rad * 2, max(2, rad)), 1)
+    surface.blit(_RAIN_SURF, (OFFSET_X, OFFSET_Y))
 
 
 LAST_LEVEL_EXTRAS = {"water_rects": [], "grate_rects": [], "crates": [], "barrels": [], "spills": [], "boats": [], "steam_vents": []}
@@ -4803,6 +5417,39 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
                     spill_tiles.add((x, y))
                 elif cell == ".":
                     free_tiles.append((x, y))
+
+    if not boss_mode and level_num == 1:
+        car_tiles = {
+            (OFFSET_X + 17 * TILE_SIZE, OFFSET_Y + 1 * TILE_SIZE),
+            (OFFSET_X + 18 * TILE_SIZE, OFFSET_Y + 1 * TILE_SIZE),
+        }
+        free_tiles = [p for p in free_tiles if p not in car_tiles]
+        spill_tiles |= car_tiles
+
+    if not boss_mode and level_num == 3:
+        bar_tiles = (
+            {(OFFSET_X + c * TILE_SIZE, OFFSET_Y + 1 * TILE_SIZE) for c in (8, 9, 10)}
+            | {(OFFSET_X + c * TILE_SIZE, OFFSET_Y + 11 * TILE_SIZE) for c in (5, 6)}
+            | {(OFFSET_X + c * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE) for c in (11, 12)}
+        )
+        free_tiles = [p for p in free_tiles if p not in bar_tiles]
+        spill_tiles |= bar_tiles
+
+    if not boss_mode and level_num == 4:
+        k4_car_tiles = {
+            (OFFSET_X + 14 * TILE_SIZE, OFFSET_Y + 6 * TILE_SIZE),
+            (OFFSET_X + 15 * TILE_SIZE, OFFSET_Y + 6 * TILE_SIZE),
+        }
+        free_tiles = [p for p in free_tiles if p not in k4_car_tiles]
+        spill_tiles |= k4_car_tiles
+
+    if not boss_mode and level_num == 5:
+        forklift_tiles = {
+            (OFFSET_X + 5 * TILE_SIZE, OFFSET_Y + 4 * TILE_SIZE),
+            (OFFSET_X + 6 * TILE_SIZE, OFFSET_Y + 4 * TILE_SIZE),
+        }
+        free_tiles = [p for p in free_tiles if p not in forklift_tiles]
+        spill_tiles |= forklift_tiles
 
     if not boss_mode and level_num == 8:
         furniture_tiles = {
@@ -4892,13 +5539,23 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
         level_bg.blit(floor_tile, gr_rect.topleft)
         level_bg.blit(TILE_GRATE, gr_rect.topleft)
     grate_rects.extend(rail_rects)
+    if not boss_mode and level_num == 1:
+        grate_rects.append(pygame.Rect(OFFSET_X + 17 * TILE_SIZE + 2, OFFSET_Y + 1 * TILE_SIZE + 3, TILE_SIZE * 2 - 4, TILE_SIZE - 6))
+    if not boss_mode and level_num == 3:
+        grate_rects.append(pygame.Rect(OFFSET_X + 8 * TILE_SIZE + 2, OFFSET_Y + 1 * TILE_SIZE + 2, TILE_SIZE * 3 - 4, TILE_SIZE - 4))
+        grate_rects.append(pygame.Rect(OFFSET_X + 5 * TILE_SIZE + 5, OFFSET_Y + 11 * TILE_SIZE + 8, TILE_SIZE * 2 - 10, TILE_SIZE - 16))
+        grate_rects.append(pygame.Rect(OFFSET_X + 11 * TILE_SIZE + 5, OFFSET_Y + 12 * TILE_SIZE + 8, TILE_SIZE * 2 - 10, TILE_SIZE - 16))
+    if not boss_mode and level_num == 4:
+        grate_rects.append(pygame.Rect(OFFSET_X + 14 * TILE_SIZE + 2, OFFSET_Y + 6 * TILE_SIZE + 3, TILE_SIZE * 2 - 4, TILE_SIZE - 6))
+    if not boss_mode and level_num == 5:
+        grate_rects.append(pygame.Rect(OFFSET_X + 5 * TILE_SIZE + 2, OFFSET_Y + 4 * TILE_SIZE + 3, TILE_SIZE * 2 - 4, TILE_SIZE - 6))
     wall_coords = {(w.x, w.y) for w in walls}
     lampposts = []
     if not boss_mode:
         lamp_map = {
             1: [(5, 3), (12, 6), (8, 9)],
             2: [(2, 2), (7, 10), (13, 10)],
-            4: [(5, 6), (13, 8)],
+            4: [(7, 5), (12, 5), (7, 9), (12, 9)],
             6: [(1, 5), (18, 4)],
         }
         for lc, lr in lamp_map.get(level_num, []):
@@ -4909,6 +5566,9 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
     if not boss_mode and level_num == 2:
         draw_station_platform_and_tracks(level_bg)
         steam_vents.append((OFFSET_X + 9 * TILE_SIZE + 24, OFFSET_Y + 13 * TILE_SIZE + TILE_SIZE // 2))
+    elif not boss_mode and level_num == 4:
+        draw_crosswalk_and_manhole(level_bg)
+        steam_vents.append((OFFSET_X + 10 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 12 * TILE_SIZE + TILE_SIZE // 2))
     for lx, ly in lampposts:
         draw_lamppost_glow(level_bg, lx, ly)
     if boss_mode:
@@ -4920,13 +5580,17 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
             (OFFSET_X + 14 * TILE_SIZE, OFFSET_Y + TILE_SIZE + 4),
             (OFFSET_X + 15 * TILE_SIZE, OFFSET_Y + TILE_SIZE + 4),
         ])
-    elif level_num == 4:
-        draw_crosswalk_and_manhole(level_bg)
-        steam_vents.append((OFFSET_X + 11 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 6 * TILE_SIZE + TILE_SIZE // 2))
+    elif level_num == 1:
+        draw_alley_floor_props(level_bg)
+    elif level_num == 5:
+        draw_warehouse_floor_props(level_bg)
+    elif level_num == 7:
+        draw_spiral_floor_props(level_bg)
     elif level_num == 8:
         draw_hotel_carpet(level_bg)
     elif level_num == 9:
         draw_deco_floor_medallion(level_bg, OFFSET_X + int(9.5 * TILE_SIZE), OFFSET_Y + int(7.5 * TILE_SIZE))
+        draw_bank_floor_glow(level_bg)
 
     for w in walls:
         if (w.x, w.bottom) not in wall_coords:
@@ -4938,17 +5602,34 @@ def build_level_geometry(level_num, boss_mode=False, loop_count=0):
     if boss_mode:
         draw_boss_arena_props(level_bg)
     if not boss_mode:
-        if level_num == 2:
+        if level_num == 1:
+            draw_alley_wall_props(level_bg)
+            draw_alley_car(level_bg, OFFSET_X + 17 * TILE_SIZE, OFFSET_Y + 1 * TILE_SIZE)
+        elif level_num == 2:
             draw_station_clock(level_bg, OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + TILE_SIZE // 2)
             draw_train_sign(level_bg, OFFSET_X + int(9.5 * TILE_SIZE), OFFSET_Y + 8 * TILE_SIZE + TILE_SIZE // 2)
         elif level_num == 3:
             draw_speakeasy_props(level_bg)
+            draw_speakeasy_bar(level_bg)
+            draw_speakeasy_table(level_bg, OFFSET_X + 5 * TILE_SIZE, OFFSET_Y + 11 * TILE_SIZE)
+            draw_speakeasy_table(level_bg, OFFSET_X + 11 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE)
+        elif level_num == 4:
+            draw_alley_car(level_bg, OFFSET_X + 14 * TILE_SIZE, OFFSET_Y + 6 * TILE_SIZE)
+        elif level_num == 5:
+            draw_warehouse_wall_props(level_bg)
+            draw_warehouse_forklift(level_bg, OFFSET_X + 5 * TILE_SIZE, OFFSET_Y + 4 * TILE_SIZE)
+        elif level_num == 6:
+            draw_harbor_props(level_bg)
+        elif level_num == 7:
+            draw_spiral_wall_props(level_bg)
         elif level_num == 8:
             draw_hotel_room_numbers(level_bg)
             draw_hotel_divan(level_bg, OFFSET_X + 7 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE, facing_right=True)
             draw_hotel_divan(level_bg, OFFSET_X + 12 * TILE_SIZE, OFFSET_Y + 7 * TILE_SIZE, facing_right=False)
             draw_hotel_palm(level_bg, OFFSET_X + 7 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE)
             draw_hotel_palm(level_bg, OFFSET_X + 12 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE)
+        elif level_num == 9:
+            draw_bank_props(level_bg)
         elif level_num == 10:
             draw_distillery_props(level_bg)
             steam_vents.append((OFFSET_X + 8 * TILE_SIZE + TILE_SIZE // 2, OFFSET_Y + 5 * TILE_SIZE + TILE_SIZE // 2))
@@ -4987,10 +5668,11 @@ def play_game(net: LanSessionManager, start_boss=False):
 
     sync_level_extras()
     enemies, bullets, hit_sparks = [], [], []
-    molotovs, fire_pools = [], []
+    molotovs, fire_pools, rolling_barrels = [], [], []
     boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff()) if (is_boss_level and boss_spawn) else None
     boss_clear_timer = 0.0
     boss_coffee_timer = 480.0
+    boss_barrel_timer = 320.0
 
     # Alla aktiva spelare i sessionen {client_id: Player}
     start_hp = float(game_settings.get("start_hp", 500))
@@ -5181,6 +5863,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                             boss = None
                             boss_clear_timer = 85.0
                             molotovs.clear()
+                            rolling_barrels.clear()
                             sfx.play("boom")
                             pending_sfx.append("boom")
                             for p in players.values():
@@ -5269,6 +5952,28 @@ def play_game(net: LanSessionManager, start_boss=False):
                         break
                 if b not in bullets:
                     continue
+                for rb in rolling_barrels[:]:
+                    if rb.warn_timer <= 0 and (b.rect.colliderect(rb.rect) or bool(rb.rect.clipline(seg))):
+                        rb.hp -= 1
+                        hit_sparks.append([rb.rect.centerx, rb.rect.centery, 5, is_boss_level])
+                        pending_fx.append([rb.rect.centerx, rb.rect.centery])
+                        if rb.hp <= 0:
+                            rolling_barrels.remove(rb)
+                            for ox, oy in ((0, 0), (-10, -8), (10, -6), (-8, 10), (9, 8)):
+                                hit_sparks.append([rb.rect.centerx + ox, rb.rect.centery + oy, 6, is_boss_level])
+                            spills.append(pygame.Rect(rb.rect.x + 2, rb.rect.y + 2, TILE_SIZE - 8, TILE_SIZE - 8))
+                            if len(spills) > 6:
+                                spills.pop(0)
+                            sfx.play("boom")
+                            pending_sfx.append("boom")
+                            trigger_shake(8, 2.5)
+                        else:
+                            sfx.play("hit")
+                            pending_sfx.append("hit")
+                        if b in bullets: bullets.remove(b)
+                        break
+                if b not in bullets:
+                    continue
                 for sp in spills[:]:
                     if b.rect.colliderect(sp) or bool(sp.clipline(seg)):
                         spills.remove(sp)
@@ -5310,6 +6015,11 @@ def play_game(net: LanSessionManager, start_boss=False):
                             (OFFSET_X + 17 * TILE_SIZE, OFFSET_Y + 12 * TILE_SIZE),
                         ))
                         coffees.append(pygame.Rect(cx_c + 7, cy_c + 7, 24, 24))
+                boss_barrel_timer -= dt_scale
+                if boss_barrel_timer <= 0:
+                    boss_barrel_timer = random.uniform(360.0, 460.0) / max(0.85, min(1.35, cur_diff))
+                    if len(rolling_barrels) < 2:
+                        rolling_barrels.append(RollingBarrel(random.choice((2, 7, 12)), from_left=random.choice((True, False))))
                 for p in players.values():
                     if boss.rect.colliderect(p.rect):
                         p.health -= 0.75 * cur_diff * dt_scale
@@ -5341,6 +6051,42 @@ def play_game(net: LanSessionManager, start_boss=False):
                             sfx.play("hurt")
                             if p is players.get(net.client_id):
                                 trigger_shake(10, 3.5)
+
+            for rb in rolling_barrels[:]:
+                hit_wall = rb.update(dt_scale)
+                if rb.warn_timer <= 0:
+                    min_x = OFFSET_X + TILE_SIZE
+                    max_x_p = OFFSET_X + 19 * TILE_SIZE
+                    for p in players.values():
+                        if rb.rect.colliderect(p.rect):
+                            nx = rb.rect.right if rb.vx > 0 else rb.rect.left - p.rect.width
+                            nx = max(min_x, min(max_x_p - p.rect.width, nx))
+                            p.rect.x = nx
+                            p.fx = float(nx)
+                            if hit_wall:
+                                p.health -= 18.0 * cur_diff
+                                p.hurt_timer = 16.0
+                                sfx.play("hurt")
+                                pending_sfx.append("hurt")
+                                if p is players.get(net.client_id):
+                                    trigger_shake(10, 3.5)
+                    for e in enemies:
+                        if not e.fleeing and rb.rect.colliderect(e.rect):
+                            nx = rb.rect.right if rb.vx > 0 else rb.rect.left - e.rect.width
+                            nx = max(min_x, min(max_x_p - e.rect.width, nx))
+                            e.rect.x = nx
+                            e.fx = float(nx)
+                            e.hp -= (2.0 if hit_wall else 0.08 * dt_scale)
+                if hit_wall:
+                    rolling_barrels.remove(rb)
+                    for ox, oy in ((0, 0), (-10, -8), (10, -6), (-8, 10), (9, 8)):
+                        hit_sparks.append([rb.rect.centerx + ox, rb.rect.centery + oy, 6, is_boss_level])
+                    spills.append(pygame.Rect(rb.rect.x + 2, rb.rect.y + 2, TILE_SIZE - 8, TILE_SIZE - 8))
+                    if len(spills) > 6:
+                        spills.pop(0)
+                    sfx.play("boom")
+                    pending_sfx.append("boom")
+                    trigger_shake(9, 2.5)
 
             for fp in fire_pools[:]:
                 if not fp.update(dt_scale):
@@ -5430,7 +6176,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                     is_boss_level = False
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
                     sync_level_extras()
-                    enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
+                    enemies, bullets, hit_sparks, molotovs, fire_pools, rolling_barrels = [], [], [], [], [], []
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("level_up")
@@ -5444,9 +6190,10 @@ def play_game(net: LanSessionManager, start_boss=False):
                     is_boss_level = True
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=True, loop_count=loop_count)
                     sync_level_extras()
-                    enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
+                    enemies, bullets, hit_sparks, molotovs, fire_pools, rolling_barrels = [], [], [], [], [], []
                     boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff()) if boss_spawn else None
                     boss_coffee_timer = 480.0
+                    boss_barrel_timer = 320.0
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("whistle")
@@ -5456,7 +6203,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                     level += 1
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
                     sync_level_extras()
-                    enemies, bullets, hit_sparks, molotovs, fire_pools = [], [], [], [], []
+                    enemies, bullets, hit_sparks, molotovs, fire_pools, rolling_barrels = [], [], [], [], [], []
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("level_up")
@@ -5685,7 +6432,10 @@ def play_game(net: LanSessionManager, start_boss=False):
         for sp in spills:
             screen.blit(TILE_SPILL, (sp.x - 4, sp.y - 4))
         for cr_rect, cr_hp in crates:
-            screen.blit(TILE_CRATE if cr_hp >= 2 else TILE_CRATE_CRACKED, cr_rect.topleft)
+            if not is_boss_level and level == 3 and cr_rect.topleft == (OFFSET_X + 10 * TILE_SIZE, OFFSET_Y + 9 * TILE_SIZE):
+                screen.blit(TILE_STOREROOM_DOOR if cr_hp >= 2 else TILE_STOREROOM_DOOR_CRACKED, cr_rect.topleft)
+            else:
+                screen.blit(TILE_CRATE if cr_hp >= 2 else TILE_CRATE_CRACKED, cr_rect.topleft)
         for br_rect, br_hp in barrels:
             screen.blit(TILE_BARREL if br_hp >= 2 else TILE_BARREL_CRACKED, br_rect.topleft)
 
@@ -5774,6 +6524,8 @@ def play_game(net: LanSessionManager, start_boss=False):
             boss.draw_speech_bubble(screen)
         for mol in molotovs:
             mol.draw(screen)
+        for rb in rolling_barrels:
+            rb.draw(screen, now_draw_ms)
         for b in bullets:
             b.draw(screen)
         for sp in hit_sparks[:]:
@@ -5804,6 +6556,11 @@ def play_game(net: LanSessionManager, start_boss=False):
                 pygame.draw.line(screen, WHITE, (bx + bw // 2 - 3, by + bh), (bx + bw // 2, by + bh + 4), 1)
                 pygame.draw.line(screen, WHITE, (bx + bw // 2 + 3, by + bh), (bx + bw // 2, by + bh + 4), 1)
                 screen.blit(hick_s, (bx + 5, by + 3))
+
+        if not is_boss_level and level == 1:
+            draw_alley_overhead_wires(screen)
+        if not is_boss_level and level in (1, 4):
+            draw_alley_rain(screen, now_draw_ms)
 
         for fx_x, fx_y, fx_txt, _ in floating_texts:
             sh = hud_font.render(fx_txt, True, BLACK)
