@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 .venv/
 logs/crash.log
+deploy.sh

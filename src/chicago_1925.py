@@ -271,7 +271,7 @@ def present_frame():
 
 # Nätverkskonstanter & Semantisk Versionshantering (SemVer)
 GAME_ID = "FINSPANG_1925_V1"
-GAME_VERSION = "v2.1.0"
+GAME_VERSION = "v2.1.1"
 DISCOVERY_PORT = 47777
 GAME_PORT = 47778
 MAX_PLAYERS = 4
@@ -6756,6 +6756,7 @@ def play_game(net: LanSessionManager, start_boss=False):
     pulse_timer = 0
     low_hp_timer = 0
     state_sync_timer = 0
+    last_sent_input = None
     last_known_score = 0
     last_known_level = 1
     shake_timer = 0.0
@@ -7369,7 +7370,7 @@ def play_game(net: LanSessionManager, start_boss=False):
             net.roster = roster_sync
 
             state_sync_timer += 1
-            if state_sync_timer >= 3 and net.peers:
+            if net.peers and (state_sync_timer >= 2 or pending_sfx or pending_fx):
                 state_sync_timer = 0
                 state_pkt = {
                     "type": "STATE",
@@ -7431,9 +7432,11 @@ def play_game(net: LanSessionManager, start_boss=False):
         # LÄGE B: JAG ÄR KLIENT (SKICKA INPUT + LYSSNA PÅ HOST + HOST MIGRATION)
         # =====================================================================
         else:
-            # Skicka knapptryckningar till nuvarande Host (30 Hz)
-            if (now - net.last_input_send_time) >= 0.033:
+            # Skicka knapptryckningar till nuvarande Host direkt vid ändring samt upp till 60 Hz
+            cur_input = (dx, dy, bool(want_shoot))
+            if cur_input != last_sent_input or (now - net.last_input_send_time) >= 0.016:
                 net.last_input_send_time = now
+                last_sent_input = cur_input
                 inp_pkt = {
                     "type": "INPUT",
                     "sessionId": net.session_id,
@@ -7479,7 +7482,8 @@ def play_game(net: LanSessionManager, start_boss=False):
                         new_lvl = pkt.get("level", level)
                         new_boss = bool(pkt.get("isBoss", is_boss_level))
                         new_loop = int(pkt.get("loopCount", loop_count))
-                        if (new_lvl, new_boss, new_loop) != (level, is_boss_level, loop_count):
+                        level_changed = ((new_lvl, new_boss, new_loop) != (level, is_boss_level, loop_count))
+                        if level_changed:
                             level = new_lvl
                             is_boss_level = new_boss
                             loop_count = new_loop
@@ -7497,7 +7501,8 @@ def play_game(net: LanSessionManager, start_boss=False):
                         for s_name in pkt.get("sfx", []):
                             sfx.play(s_name)
 
-                        # Uppdatera spelare från Hostens världsbild
+                        # Uppdatera spelare från Hostens världsbild + mjuk klientprediktion
+                        prev_me = players.get(net.client_id)
                         new_players = {}
                         for cid, pd in pkt.get("players", {}).items():
                             pl = Player(cid, pd["name"], pd["x"] - 9, pd["y"] - 9, slot=pd["slot"], health=pd["hp"], score=pd["score"])
@@ -7509,6 +7514,15 @@ def play_game(net: LanSessionManager, start_boss=False):
                             pl.walk_tick = pd["walk"]
                             pl.hurt_timer = float(pd.get("hurt", 0))
                             pl.drunk_timer = float(pd.get("drunk", 0))
+                            if cid == net.client_id and prev_me is not None and not level_changed:
+                                err = math.hypot(prev_me.fx - pd["x"], prev_me.fy - pd["y"])
+                                if err < 28.0:
+                                    pl.fx = prev_me.fx + (pd["x"] - prev_me.fx) * 0.30
+                                    pl.fy = prev_me.fy + (pd["y"] - prev_me.fy) * 0.30
+                                    pl.rect.topleft = (int(round(pl.fx)), int(round(pl.fy)))
+                                    pl.walk_tick = prev_me.walk_tick
+                                    if (dx, dy) != (0, 0):
+                                        pl.dir = prev_me.dir
                             new_players[cid] = pl
                         players = new_players
                         if len(players) > 1:
@@ -7620,6 +7634,16 @@ def play_game(net: LanSessionManager, start_boss=False):
                     break
                 except Exception:
                     break
+
+            # Lokal klientprediktion för direkt respons (60 FPS)
+            me_local = players.get(net.client_id)
+            if me_local is not None:
+                client_walls = walls + water_rects + grate_rects + [cr[0] for cr in crates] + [br[0] for br in barrels] + [gen.rect for gen in generators]
+                me_local.move_with_input(dx, dy, client_walls, dt_scale)
+            for b in bullets[:]:
+                b.update(dt_scale)
+                if any(b.rect.colliderect(w) for w in walls):
+                    bullets.remove(b)
 
             # --- HOST MIGRATION (FAILOVER EFTER 3.0 SEKUNDERS TYSTNAD) ---
             if (now - net.last_host_packet_time) > 3.0:
