@@ -2104,6 +2104,9 @@ class ArcadeJoystickManager:
             new_btns = cur_btns - self._prev_btns[slot]
             self._prev_btns[slot] = cur_btns
             if new_btns:
+                if (FIXED_ARCADE_START_BTN in cur_btns) and (FIXED_ARCADE_MODE_BTN in cur_btns):
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_q, mod=pygame.KMOD_CTRL))
+                    continue
                 sc = self.config["sticks"][slot]
                 if (sc.get("shoot") in new_btns) or (FIXED_ARCADE_START_BTN in new_btns):
                     out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
@@ -6807,7 +6810,7 @@ def play_game(net: LanSessionManager, start_boss=False):
             _, _, _, s_start, s_mode, s_music = arcade_joys.get_stick_input(s_i)
             if s_start and s_mode:
                 net.close()
-                return "MENU"
+                return "QUIT"
             if (s_mode or s_music) and not prev_arc_mode[s_i] and not s_start:
                 toggle_music_hotkey()
             prev_arc_mode[s_i] = (s_mode or s_music)
