@@ -269,11 +269,45 @@ def present_frame():
             disp.blit(scaled, (dst_x, dst_y))
     pygame.display.flip()
 
-# Nätverkskonstanter
+# Nätverkskonstanter & Semantisk Versionshantering (SemVer)
 GAME_ID = "FINSPANG_1925_V1"
+GAME_VERSION = "v2.1.0"
 DISCOVERY_PORT = 47777
 GAME_PORT = 47778
 MAX_PLAYERS = 4
+
+
+def parse_semver(ver_str):
+    if not isinstance(ver_str, str):
+        return None
+    s = ver_str.strip().lstrip("vV")
+    parts = s.split(".")
+    if len(parts) < 2:
+        return None
+    try:
+        maj = int(parts[0])
+        mino = int(parts[1])
+        pat = int(parts[2]) if len(parts) >= 3 else 0
+        return (maj, mino, pat)
+    except Exception:
+        return None
+
+
+NET_PROTOCOL_MAJOR = (parse_semver(GAME_VERSION) or (2, 0, 0))[0]
+
+
+def check_version_compatibility(remote_version, remote_major=None):
+    maj = remote_major if isinstance(remote_major, int) else None
+    if maj is None:
+        parsed = parse_semver(remote_version)
+        maj = parsed[0] if parsed is not None else None
+    if maj is None:
+        return False, f"OKÄND VERSION • KRÄVER v{NET_PROTOCOL_MAJOR}.x"
+    if maj == NET_PROTOCOL_MAJOR:
+        return True, "KOMPATIBEL"
+    if maj < NET_PROTOCOL_MAJOR:
+        return False, f"ÄLDRE VÄRD • KRÄVER v{NET_PROTOCOL_MAJOR}.x"
+    return False, f"NYARE VÄRD • UPPDATERA TILL v{maj}.x"
 
 # --- INBYGGD RETRO-LJUDSYNTES ---
 class SoundBank:
@@ -827,7 +861,7 @@ MUSIC_VOLUME_STEPS = [("AV", 0.0), ("LÅG", 0.45), ("NORMAL", 1.0), ("HÖG", 1.5
 MUSIC_VOLUME_MAP = dict(MUSIC_VOLUME_STEPS)
 SFX_VOLUME_STEPS = [("AV", 0.0), ("LÅG", 0.35), ("NORMAL", 0.70), ("HÖG", 1.0)]
 SFX_VOLUME_MAP = dict(SFX_VOLUME_STEPS)
-DIFFICULTY_STEPS = [("0.75x", 0.75), ("1.0x", 1.0), ("1.25x", 1.25), ("1.5x", 1.5)]
+DIFFICULTY_STEPS = [("0.75x", 0.75), ("1.0x", 1.0), ("1.25x", 1.25), ("1.5x", 1.5), ("2.0x", 2.0)]
 DIFFICULTY_VALUES = [v for _, v in DIFFICULTY_STEPS]
 START_HP_STEPS = [("300", 300), ("500", 500), ("750", 750)]
 START_HP_VALUES = [v for _, v in START_HP_STEPS]
@@ -2400,12 +2434,14 @@ class LanSessionManager:
         try:
             self.game_sock = self._create_udp_socket(bind_port=0, broadcast=False)
             self.last_host_packet_time = time.time()
-            # Skicka JOIN-begäran
+            # Skicka JOIN-begäran med versionsinformation
             join_pkt = {
                 "type": "JOIN",
                 "sessionId": self.session_id,
                 "clientId": self.client_id,
                 "name": self.player_name,
+                "version": GAME_VERSION,
+                "netMajor": NET_PROTOCOL_MAJOR,
             }
             self._send_json(self.game_sock, join_pkt, self.host_addr)
             return True
@@ -2417,12 +2453,12 @@ class LanSessionManager:
         if not sock or not addr:
             return
         try:
-            data = json.dumps(payload).encode("utf-8")
+            data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             sock.sendto(data, addr)
         except Exception as e:
             self.net_error = f"SÄNDNINGSFEL: {e}"
 
-    def broadcast_beacon(self, current_players):
+    def broadcast_beacon(self, current_players, level=1, loop_count=0, is_boss=False):
         now = time.time()
         if not self.is_host or (now - self.last_beacon_time) < 1.0:
             return
@@ -2432,6 +2468,11 @@ class LanSessionManager:
             "sessionId": self.session_id,
             "hostId": self.client_id,
             "hostName": self.player_name,
+            "version": GAME_VERSION,
+            "netMajor": NET_PROTOCOL_MAJOR,
+            "level": int(level),
+            "round": int(loop_count) + 1,
+            "isBoss": bool(is_boss),
             "currentPlayers": current_players,
             "maxPlayers": MAX_PLAYERS,
             "state": "IN_GAME",
@@ -2492,8 +2533,18 @@ class LanSessionManager:
         self.broadcast_addrs = get_broadcast_addresses()
 
 # --- LOBBY-VY ("GÅ MED I SPEL") ---
-def show_lobby_screen(client_id, player_name):
-    sessions = {}  # {sessionId: {"data": dict, "ip": str, "last_seen": float}}
+def show_lobby_screen(client_id, player_name, initial_sessions=None):
+    sessions = {}  # {sessionId: {"sessionId": ..., "compatible": bool, ...}}
+    if isinstance(initial_sessions, dict):
+        now0 = time.time()
+        for sid, info in initial_sessions.items():
+            entry = dict(info)
+            entry.setdefault("sessionId", sid)
+            entry.setdefault("last_seen", now0)
+            ok, reason = check_version_compatibility(entry.get("version", ""), entry.get("netMajor"))
+            entry["compatible"] = ok
+            entry["compatReason"] = reason
+            sessions[sid] = entry
     selected_idx = 0
     status_msg = "SÖKER EFTER PÅGÅENDE MATCHER PÅ LAN..."
     disc_sock = None
@@ -2534,10 +2585,20 @@ def show_lobby_screen(client_id, player_name):
                         and pkt.get("currentPlayers", 0) < pkt.get("maxPlayers", MAX_PLAYERS)
                     ):
                         sid = pkt["sessionId"]
+                        r_ver = pkt.get("version", "")
+                        r_maj = pkt.get("netMajor")
+                        ok, reason = check_version_compatibility(r_ver, r_maj)
                         sessions[sid] = {
                             "sessionId": sid,
                             "hostId": pkt["hostId"],
                             "hostName": pkt.get("hostName", "OKÄND"),
+                            "version": r_ver if r_ver else "OKÄND",
+                            "netMajor": r_maj,
+                            "compatible": ok,
+                            "compatReason": reason,
+                            "level": pkt.get("level"),
+                            "round": pkt.get("round"),
+                            "isBoss": bool(pkt.get("isBoss", False)),
                             "currentPlayers": pkt.get("currentPlayers", 1),
                             "maxPlayers": pkt.get("maxPlayers", MAX_PLAYERS),
                             "gamePort": pkt.get("gamePort", GAME_PORT),
@@ -2554,9 +2615,18 @@ def show_lobby_screen(client_id, player_name):
         for sid in expired:
             del sessions[sid]
 
-        active_list = list(sessions.values())
+        active_list = sorted(
+            sessions.values(),
+            key=lambda s: (0 if s.get("compatible", True) else 1, s.get("hostName", "")),
+        )
+        has_compat = any(s.get("compatible", True) for s in active_list)
         if active_list:
             selected_idx = max(0, min(selected_idx, len(active_list) - 1))
+            if has_compat and not active_list[selected_idx].get("compatible", True):
+                for i_s, s_item in enumerate(active_list):
+                    if s_item.get("compatible", True):
+                        selected_idx = i_s
+                        break
         else:
             selected_idx = 0
 
@@ -2567,20 +2637,29 @@ def show_lobby_screen(client_id, player_name):
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_m:
                     toggle_music_hotkey()
-                elif controls.is_up(event) and active_list:
-                    selected_idx = (selected_idx - 1) % len(active_list)
-                    sfx.play("click")
-                elif controls.is_down(event) and active_list:
-                    selected_idx = (selected_idx + 1) % len(active_list)
-                    sfx.play("click")
-                elif controls.is_left(event):
-                    # Tillbaka till huvudmenyn med Vänsterpil
+                elif event.key == pygame.K_ESCAPE or controls.is_left(event):
                     sfx.play("click")
                     cleanup()
                     return "BACK", None
+                elif controls.is_up(event) and has_compat:
+                    for _ in range(len(active_list)):
+                        selected_idx = (selected_idx - 1) % len(active_list)
+                        if active_list[selected_idx].get("compatible", True):
+                            break
+                    sfx.play("click")
+                elif controls.is_down(event) and has_compat:
+                    for _ in range(len(active_list)):
+                        selected_idx = (selected_idx + 1) % len(active_list)
+                        if active_list[selected_idx].get("compatible", True):
+                            break
+                    sfx.play("click")
                 elif controls.is_action(event):
                     if active_list:
                         chosen = active_list[selected_idx]
+                        if not chosen.get("compatible", True):
+                            status_msg = "KAN EJ ANSLUTA: INKOMPATIBEL VERSION"
+                            sfx.play("oops")
+                            continue
                         net = LanSessionManager(client_id, player_name)
                         if net.join_session(chosen):
                             sfx.play("coin")
@@ -2590,7 +2669,6 @@ def show_lobby_screen(client_id, player_name):
                             status_msg = net.net_error
                             sfx.play("oops")
                     else:
-                        # Om listan är tom, låt Enter gå tillbaka till menyn
                         sfx.play("click")
                         cleanup()
                         return "BACK", None
@@ -2601,9 +2679,16 @@ def show_lobby_screen(client_id, player_name):
         draw_deco_frame(screen, frame_rect)
 
         header = render_deco_text("PÅGÅENDE MATCHER (LAN)", lobby_font, WHITE, letter_spacing=4)
-        screen.blit(header, (WIDTH // 2 - header.get_width() // 2, 75))
+        screen.blit(header, (WIDTH // 2 - header.get_width() // 2, 66))
 
-        list_box = pygame.Rect(WIDTH // 2 - 280, 145, 560, 320)
+        ver_sub = hud_font.render(
+            f"DIN VERSION: {GAME_VERSION}   •   KOMPATIBEL MED v{NET_PROTOCOL_MAJOR}.x",
+            True,
+            SILVER,
+        )
+        screen.blit(ver_sub, (WIDTH // 2 - ver_sub.get_width() // 2, 108))
+
+        list_box = pygame.Rect(WIDTH // 2 - 330, 134, 660, 344)
         pygame.draw.rect(screen, (18, 18, 22), list_box)
         pygame.draw.rect(screen, SILVER, list_box, 1)
 
@@ -2612,23 +2697,55 @@ def show_lobby_screen(client_id, player_name):
             screen.blit(empty_txt, (WIDTH // 2 - empty_txt.get_width() // 2, 290))
         else:
             for idx, sess in enumerate(active_list[:6]):
-                row_y = 165 + idx * 48
-                row_rect = pygame.Rect(list_box.left + 15, row_y, list_box.width - 30, 40)
-                is_sel = (idx == selected_idx)
+                row_y = list_box.top + 12 + idx * 54
+                row_rect = pygame.Rect(list_box.left + 14, row_y, list_box.width - 28, 48)
+                compat = bool(sess.get("compatible", True))
+                is_sel = compat and (idx == selected_idx)
 
-                if is_sel:
+                if not compat:
+                    pygame.draw.rect(screen, (16, 16, 20), row_rect)
+                    pygame.draw.rect(screen, (48, 48, 56), row_rect, 1)
+                    title_col = (100, 100, 110)
+                    sub_col = (84, 84, 94)
+                    right_str = f"{sess['currentPlayers']}/{sess['maxPlayers']}   [ EJ KOMPATIBEL ]"
+                elif is_sel:
                     pygame.draw.rect(screen, DARK_GRAY, row_rect)
                     pygame.draw.rect(screen, WHITE, row_rect, 2)
+                    title_col = WHITE
+                    sub_col = SILVER
+                    right_str = f"{sess['currentPlayers']}/{sess['maxPlayers']}   [ ANSLUT ]"
                 else:
                     pygame.draw.rect(screen, (24, 24, 28), row_rect)
                     pygame.draw.rect(screen, MID_GRAY, row_rect, 1)
+                    title_col = SILVER
+                    sub_col = MID_GRAY
+                    right_str = f"{sess['currentPlayers']}/{sess['maxPlayers']}   [ ANSLUT ]"
 
-                name_s = hud_font.render(f"VÄRD: {sess['hostName']}  ({sess['ip']})", True, WHITE if is_sel else SILVER)
-                cnt_s = hud_font.render(f"{sess['currentPlayers']}/{sess['maxPlayers']}  [ ANSLUT ]", True, WHITE if is_sel else SILVER)
-                screen.blit(name_s, (row_rect.left + 15, row_y + 11))
-                screen.blit(cnt_s, (row_rect.right - cnt_s.get_width() - 15, row_y + 11))
+                ver_lbl = sess.get("version") or "OKÄND"
+                if compat:
+                    if sess.get("level") is not None:
+                        rnd = int(sess.get("round") or 1)
+                        prog_str = f"VARV {rnd} • BOSS" if sess.get("isBoss") else f"VARV {rnd} • KV.{sess['level']}"
+                    else:
+                        prog_str = sess.get("compatReason", "KOMPATIBEL")
+                    sub_str = f"VERSION: {ver_lbl}   •   {prog_str}"
+                else:
+                    sub_str = f"VERSION: {ver_lbl}   •   {sess.get('compatReason', 'INKOMPATIBEL')}"
+                name_s = hud_font.render(f"VÄRD: {sess['hostName']}  ({sess['ip']})", True, title_col)
+                sub_s = hud_font.render(sub_str, True, sub_col)
+                cnt_s = hud_font.render(right_str, True, title_col)
 
-        footer = hud_font.render(f"UPP/NER: VÄLJ   |   {controls.action_label}: ANSLUT (ELLER TILLBAKA OM TOM)   |   VÄNSTER: MENY", True, MID_GRAY)
+                max_left_w = row_rect.width - cnt_s.get_width() - 40
+                if name_s.get_width() > max_left_w:
+                    name_s = pygame.transform.smoothscale(name_s, (max(40, max_left_w), name_s.get_height()))
+                if sub_s.get_width() > max_left_w:
+                    sub_s = pygame.transform.smoothscale(sub_s, (max(40, max_left_w), sub_s.get_height()))
+
+                screen.blit(name_s, (row_rect.left + 14, row_y + 6))
+                screen.blit(sub_s, (row_rect.left + 14, row_y + 26))
+                screen.blit(cnt_s, (row_rect.right - cnt_s.get_width() - 14, row_y + 15))
+
+        footer = hud_font.render(f"UPP/NER: VÄLJ   |   {controls.action_label}: ANSLUT (ELLER TILLBAKA OM TOM)   |   VÄNSTER/ESC: MENY", True, MID_GRAY)
         screen.blit(footer, (WIDTH // 2 - footer.get_width() // 2, 515))
 
         draw_film_grain(screen)
@@ -3144,7 +3261,6 @@ def show_arcade_setup_screen():
         present_frame()
 
 
-GAME_VERSION = "v2.0"
 OPERATOR_SETTING_KEYS = ("difficulty_scale", "start_hp", "drain_level", "loop_step", "whisky_drunk_sec")
 
 
@@ -5235,7 +5351,7 @@ class Generator:
         self.spawn_delay = max(105, 225 - (level * 15))
         self.spawn_timer = random.randint(45, self.spawn_delay)
 
-    def update(self, enemies, eff_diff=1.0, player_count=1):
+    def update(self, enemies, eff_diff=1.0, player_count=1, enemy_hp=None):
         self.spawn_timer -= 1
         if self.spawn_timer <= 0:
             coop_mult = 1.4 if player_count >= 2 else 1.0
@@ -5243,7 +5359,9 @@ class Generator:
             cap = 44 if player_count >= 2 else 32
             self.spawn_timer = max(min_delay, int(self.spawn_delay / max(0.75, eff_diff * coop_mult)))
             if len(enemies) < cap:
-                enemies.append(Enemy(self.rect.x, self.rect.y, speed_bonus=(self.level - 1) * 0.10 + (eff_diff - 1.0) * 0.25))
+                if enemy_hp is None:
+                    enemy_hp = 2 if float(game_settings.get("difficulty_scale", 1.0)) >= DIFFICULTY_VALUES[-1] else 1
+                enemies.append(Enemy(self.rect.x, self.rect.y, speed_bonus=(self.level - 1) * 0.10 + (eff_diff - 1.0) * 0.25, hp=enemy_hp))
 
     def draw(self, surface):
         surface.blit(SPRITE_DOOR, self.rect.topleft)
@@ -6714,7 +6832,7 @@ def play_game(net: LanSessionManager, start_boss=False):
         # LÄGE A: JAG ÄR HOST (AUKTORITATIV SIMULERING + BEACONS)
         # =====================================================================
         if net.is_host:
-            net.broadcast_beacon(len(players))
+            net.broadcast_beacon(len(players), level=level, loop_count=loop_count, is_boss=is_boss_level)
 
             # 1. Läs inkommande paket från klienter (JOIN, INPUT, LEAVE)
             while True:
@@ -6727,6 +6845,14 @@ def play_game(net: LanSessionManager, start_boss=False):
                     ptype = pkt.get("type")
 
                     if ptype == "JOIN":
+                        ok_ver, ver_reason = check_version_compatibility(pkt.get("version"), pkt.get("netMajor"))
+                        if not ok_ver:
+                            net._send_json(
+                                net.game_sock,
+                                {"type": "VERSION_MISMATCH", "hostVersion": GAME_VERSION, "reason": ver_reason},
+                                addr,
+                            )
+                            continue
                         if cid in players:
                             net.peers[cid]["addr"] = addr
                             net.peers[cid]["last_seen"] = now
@@ -6737,7 +6863,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                             free_slot = next((s for s in range(MAX_PLAYERS) if s not in used_slots), len(players))
                             pname = pkt.get("name", f"P{free_slot + 1}")
                             net.peers[cid] = {"addr": addr, "name": pname, "last_seen": now, "slot": free_slot}
-                            new_p = Player(cid, pname, spawn_pos[0], spawn_pos[1], slot=free_slot)
+                            new_p = Player(cid, pname, spawn_pos[0], spawn_pos[1], slot=free_slot, health=start_hp)
                             new_p.reset_position(spawn_pos[0], spawn_pos[1])
                             players[cid] = new_p
                             was_coop = True
@@ -6928,6 +7054,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                             if is_boss_level:
                                 for ox, oy in ((0, 0), (-10, -8), (10, -6), (-8, 10), (9, 8)):
                                     hit_sparks.append([br[0].centerx + ox, br[0].centery + oy, 6, True])
+                                    pending_fx.append([br[0].centerx + ox, br[0].centery + oy, 1])
                             sfx.play("boom")
                             pending_sfx.append("boom")
                             trigger_shake(7, 2.0)
@@ -6968,8 +7095,10 @@ def play_game(net: LanSessionManager, start_boss=False):
                         if is_boss_level:
                             for ox, oy in ((0, 0), (-8, -6), (8, 6)):
                                 hit_sparks.append([sp.centerx + ox, sp.centery + oy, 6, True])
+                                pending_fx.append([sp.centerx + ox, sp.centery + oy, 1])
                         else:
                             hit_sparks.append([sp.centerx, sp.centery, 5])
+                            pending_fx.append([sp.centerx, sp.centery])
                         trigger_shake(8, 2.5)
                         fire_pools.append(FirePool(sp.centerx, sp.centery, radius=TILE_SIZE, duration=210.0, monochrome=(not is_boss_level)))
                         if len(fire_pools) > 6:
@@ -7244,9 +7373,13 @@ def play_game(net: LanSessionManager, start_boss=False):
                 state_sync_timer = 0
                 state_pkt = {
                     "type": "STATE",
+                    "version": GAME_VERSION,
                     "sessionId": net.session_id,
                     "hostId": net.client_id,
                     "level": level,
+                    "isBoss": bool(is_boss_level),
+                    "loopCount": int(loop_count),
+                    "wasCoop": bool(was_coop),
                     "hasKey": has_key,
                     "roster": roster_sync,
                     "sfx": list(set(pending_sfx)),
@@ -7258,15 +7391,36 @@ def play_game(net: LanSessionManager, start_boss=False):
                             "hp": round(p.health, 1), "score": p.score,
                             "flash": p.muzzle_flash, "walk": int(p.walk_tick),
                             "hurt": int(round(p.hurt_timer)),
+                            "drunk": int(round(p.drunk_timer)),
                         } for cid, p in players.items()
                     },
-                    "enemies": [[e.rect.x, e.rect.y, int(e.facing_left), int(e.walk_tick)] for e in enemies],
+                    "enemies": [
+                        [e.rect.x, e.rect.y, int(e.facing_left), int(e.walk_tick), int(e.hp), int(e.max_hp), int(round(e.hit_flash)), int(e.fleeing)]
+                        for e in enemies
+                    ],
                     "generators": [[g.rect.x, g.rect.y, g.hp, g.spawn_timer] for g in generators],
                     "bullets": [[round(b.x), round(b.y), round(b.vx, 1), round(b.vy, 1)] for b in bullets],
                     "fx": pending_fx,
                     "coffees": [[c.x, c.y] for c in coffees],
                     "money": [[m.x, m.y] for m in money],
                     "keys": [[k.x, k.y] for k in keys_items],
+                    "whiskies": [[wk.x, wk.y, wk.w, wk.h] for wk in whiskies],
+                    "crates": [[cr.x, cr.y, cr.w, cr.h, int(hp)] for cr, hp in crates],
+                    "barrels": [[br.x, br.y, br.w, br.h, int(hp)] for br, hp in barrels],
+                    "spills": [[sp.x, sp.y, sp.w, sp.h] for sp in spills],
+                    "boss": (
+                        [
+                            boss.rect.x, boss.rect.y, int(boss.hp), int(boss.max_hp),
+                            int(boss.facing_left), int(boss.walk_tick), int(round(boss.hit_flash)),
+                            round(boss.windup_timer, 1),
+                            boss.speech_text if boss.speech_timer > 0 else "",
+                            int(round(boss.speech_timer)),
+                        ]
+                        if boss is not None else None
+                    ),
+                    "molotovs": [[round(m.sx, 1), round(m.sy, 1), round(m.tx, 1), round(m.ty, 1), round(m.t, 1), round(m.duration, 1)] for m in molotovs],
+                    "firePools": [[round(fp.x, 1), round(fp.y, 1), int(fp.radius), round(fp.ttl, 1), int(fp.monochrome), int(fp.seed)] for fp in fire_pools],
+                    "rollingBarrels": [[rb.row, int(rb.from_left), round(rb.fx, 1), int(rb.hp), round(rb.warn_timer, 1), round(rb.roll_phase, 2)] for rb in rolling_barrels],
                 }
                 pending_sfx.clear()
                 pending_fx.clear()
@@ -7293,13 +7447,18 @@ def play_game(net: LanSessionManager, start_boss=False):
             # Läs paket från Host
             while True:
                 try:
-                    data, addr = net.game_sock.recvfrom(16384)
+                    data, addr = net.game_sock.recvfrom(65535)
                     pkt = json.loads(data.decode("utf-8"))
                     ptype = pkt.get("type")
 
                     if ptype == "SESSION_FULL":
                         net.close()
                         return show_game_over_screen(0, 1, title_msg="MATCHEN ÄR FULL (4/4)")
+
+                    if ptype == "VERSION_MISMATCH":
+                        net.close()
+                        hv = pkt.get("hostVersion", "?")
+                        return show_game_over_screen(0, 1, title_msg=f"INKOMPATIBEL VERSION ({hv})")
 
                     if pkt.get("sessionId") != net.session_id:
                         continue
@@ -7318,13 +7477,22 @@ def play_game(net: LanSessionManager, start_boss=False):
                         net.roster = pkt.get("roster", net.roster)
 
                         new_lvl = pkt.get("level", level)
-                        if new_lvl != level:
+                        new_boss = bool(pkt.get("isBoss", is_boss_level))
+                        new_loop = int(pkt.get("loopCount", loop_count))
+                        if (new_lvl, new_boss, new_loop) != (level, is_boss_level, loop_count):
                             level = new_lvl
-                            spawn_pos, walls, floor_tiles, _, _, _, _, _, exit_rect, _, _, _, level_bg = build_level_geometry(level)
+                            is_boss_level = new_boss
+                            loop_count = new_loop
+                            spawn_pos, walls, floor_tiles, _, _, _, _, _, exit_rect, _, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=is_boss_level, loop_count=loop_count)
                             sync_level_extras()
                             hit_sparks = []
-                            trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90, subtitle=get_level_subtitle(level))
+                            if is_boss_level:
+                                trigger_banner("BARON BRÄNNVIN", 100, subtitle=BOSS_STORY_SUBTITLE)
+                            else:
+                                rnd_tag = f"OMGÅNG {loop_count + 1} - " if loop_count > 0 else ""
+                                trigger_banner(f"{rnd_tag}KVARTER {level} - {get_level_name(level)}", 90, subtitle=get_level_subtitle(level))
 
+                        was_coop = bool(pkt.get("wasCoop", was_coop))
                         has_key = pkt.get("hasKey", has_key)
                         for s_name in pkt.get("sfx", []):
                             sfx.play(s_name)
@@ -7340,8 +7508,11 @@ def play_game(net: LanSessionManager, start_boss=False):
                             pl.muzzle_flash = pd["flash"]
                             pl.walk_tick = pd["walk"]
                             pl.hurt_timer = float(pd.get("hurt", 0))
+                            pl.drunk_timer = float(pd.get("drunk", 0))
                             new_players[cid] = pl
                         players = new_players
+                        if len(players) > 1:
+                            was_coop = True
 
                         if net.client_id in players:
                             last_known_score = players[net.client_id].score
@@ -7350,20 +7521,77 @@ def play_game(net: LanSessionManager, start_boss=False):
                             # Jag stupade på Hostens server -> Game Over
                             net.close()
                             frozen = screen.copy()
-                            if show_death_overlay(frozen, last_known_score, last_known_level) == "QUIT":
+                            if show_death_overlay(frozen, last_known_score, last_known_level, is_coop=was_coop) == "QUIT":
                                 return "QUIT"
-                            return show_game_over_screen(last_known_score, last_known_level, play_death_sfx=False, round_num=loop_count + 1)
+                            return show_game_over_screen(last_known_score, last_known_level, play_death_sfx=False, round_num=loop_count + 1, is_coop=was_coop)
 
-                        # Återskapa fiender, generatorer, kulor och föremål
+                        # Återskapa fiender, generatorer, kulor, boss & miljöobjekt
                         enemies = []
                         for ed in pkt.get("enemies", []):
-                            en = Enemy(ed[0] - 8, ed[1] - 8)
+                            e_hp = ed[4] if len(ed) > 4 else 1
+                            en = Enemy(ed[0] - 8, ed[1] - 8, hp=e_hp)
                             en.rect.topleft = (ed[0], ed[1])
                             en.fx = float(en.rect.x)
                             en.fy = float(en.rect.y)
                             en.facing_left = bool(ed[2])
                             en.walk_tick = ed[3]
+                            if len(ed) > 5:
+                                en.max_hp = ed[5]
+                            if len(ed) > 6:
+                                en.hit_flash = float(ed[6])
+                            if len(ed) > 7:
+                                en.fleeing = bool(ed[7])
                             enemies.append(en)
+
+                        bd_state = pkt.get("boss")
+                        if bd_state:
+                            b_obj = Boss(bd_state[0] + 5, bd_state[1] + 5)
+                            b_obj.rect.topleft = (bd_state[0], bd_state[1])
+                            b_obj.fx = float(b_obj.rect.x)
+                            b_obj.fy = float(b_obj.rect.y)
+                            b_obj.hp = bd_state[2]
+                            b_obj.max_hp = bd_state[3]
+                            b_obj.facing_left = bool(bd_state[4])
+                            b_obj.walk_tick = bd_state[5]
+                            b_obj.hit_flash = float(bd_state[6])
+                            b_obj.windup_timer = float(bd_state[7])
+                            b_obj.speech_text = bd_state[8]
+                            b_obj.speech_timer = float(bd_state[9])
+                            boss = b_obj
+                        else:
+                            boss = None
+
+                        molotovs = []
+                        for md in pkt.get("molotovs", []):
+                            m_obj = Molotov(md[0], md[1], md[2], md[3])
+                            m_obj.t = float(md[4])
+                            m_obj.duration = float(md[5])
+                            molotovs.append(m_obj)
+
+                        fire_pools = []
+                        for fpd in pkt.get("firePools", []):
+                            fp_obj = FirePool(fpd[0], fpd[1], radius=fpd[2], duration=fpd[3], monochrome=bool(fpd[4]))
+                            fp_obj.seed = int(fpd[5])
+                            fire_pools.append(fp_obj)
+
+                        rolling_barrels = []
+                        for rbd in pkt.get("rollingBarrels", []):
+                            rb_obj = RollingBarrel(rbd[0], from_left=bool(rbd[1]))
+                            rb_obj.fx = float(rbd[2])
+                            rb_obj.rect.x = int(round(rb_obj.fx))
+                            rb_obj.hp = int(rbd[3])
+                            rb_obj.warn_timer = float(rbd[4])
+                            rb_obj.roll_phase = float(rbd[5])
+                            rolling_barrels.append(rb_obj)
+
+                        if "crates" in pkt:
+                            crates = [[pygame.Rect(c[0], c[1], c[2], c[3]), int(c[4])] for c in pkt["crates"]]
+                        if "barrels" in pkt:
+                            barrels = [[pygame.Rect(b_d[0], b_d[1], b_d[2], b_d[3]), int(b_d[4])] for b_d in pkt["barrels"]]
+                        if "spills" in pkt:
+                            spills = [pygame.Rect(s[0], s[1], s[2], s[3]) for s in pkt["spills"]]
+                        if "whiskies" in pkt:
+                            whiskies = [pygame.Rect(w[0], w[1], w[2], w[3]) for w in pkt["whiskies"]]
 
                         generators = []
                         for gd in pkt.get("generators", []):
@@ -7379,7 +7607,10 @@ def play_game(net: LanSessionManager, start_boss=False):
                             bul = Bullet(bd[0], bd[1], b_dir, "")
                             bullets.append(bul)
                         for fx in pkt.get("fx", []):
-                            hit_sparks.append([fx[0], fx[1], 5])
+                            if len(fx) >= 3 and fx[2]:
+                                hit_sparks.append([fx[0], fx[1], 6, True])
+                            else:
+                                hit_sparks.append([fx[0], fx[1], 5])
 
                         coffees = [pygame.Rect(c[0], c[1], 24, 24) for c in pkt.get("coffees", [])]
                         money = [pygame.Rect(m[0], m[1], 26, 26) for m in pkt.get("money", [])]
