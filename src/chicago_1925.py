@@ -1838,6 +1838,7 @@ class ArcadeJoystickManager:
         self._menu_dir = [0, 0]
         self._menu_next_ms = 0
         self._prev_btns = [set(), set()]
+        self.last_confirm_slot = None
         self._load_config()
         self.refresh()
 
@@ -1968,6 +1969,10 @@ class ArcadeJoystickManager:
         self.assigned_ids = [self.assigned_ids[1], self.assigned_ids[0]]
         self.save_config()
 
+    def make_slot_primary(self, slot):
+        if slot == 1 and self.get_joy(1) is not None:
+            self.assigned_ids = [self.assigned_ids[1], self.assigned_ids[0]]
+
     def toggle_invert(self, slot, axis):
         if slot not in (0, 1):
             return
@@ -2080,8 +2085,12 @@ class ArcadeJoystickManager:
             return out
 
         now_ms = pygame.time.get_ticks()
-        dir_slot = menu_slot if (menu_slot in (0, 1) and self.get_joy(menu_slot) is not None) else 0
-        j0_dx, j0_dy, _, _, _, _ = self.get_stick_input(dir_slot)
+        if menu_slot in (0, 1) and self.get_joy(menu_slot) is not None:
+            j0_dx, j0_dy, _, _, _, _ = self.get_stick_input(menu_slot)
+        else:
+            j0_dx, j0_dy, _, _, _, _ = self.get_stick_input(0)
+            if (j0_dx, j0_dy) == (0, 0) and self.get_joy(1) is not None:
+                j0_dx, j0_dy, _, _, _, _ = self.get_stick_input(1)
         cur_dir = [j0_dx, j0_dy]
         if cur_dir != [0, 0]:
             if cur_dir != self._menu_dir or now_ms >= self._menu_next_ms:
@@ -2109,6 +2118,7 @@ class ArcadeJoystickManager:
                     continue
                 sc = self.config["sticks"][slot]
                 if (sc.get("shoot") in new_btns) or (FIXED_ARCADE_START_BTN in new_btns):
+                    self.last_confirm_slot = slot
                     out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
                 if (sc.get("back") in new_btns) or (FIXED_ARCADE_MODE_BTN in new_btns):
                     out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
@@ -7926,6 +7936,8 @@ def main():
             break
 
         elif choice == "HOST":
+            if arcade_joys.last_confirm_slot == 1:
+                arcade_joys.make_slot_primary(1)
             net = LanSessionManager(client_id, player_name)
             if net.start_as_host():
                 res = play_game(net, start_boss=START_BOSS)
