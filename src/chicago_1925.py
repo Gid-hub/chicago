@@ -1906,18 +1906,32 @@ class ArcadeJoystickManager:
             self.ordered_ids = []
             self.assigned_ids = [None, None]
             return
-        new_joys = {}
-        ordered = []
+        all_joys = []
         for idx in range(count):
             try:
                 j = pygame.joystick.Joystick(idx)
                 if not j.get_init():
                     j.init()
                 iid = j.get_instance_id()
-                new_joys[iid] = j
-                ordered.append(iid)
+                name = (j.get_name() or "").lower()
+                nb = j.get_numbuttons()
+                na = j.get_numaxes()
+                nh = j.get_numhats()
+                is_arcade = ("dragonrise" in name) or ("zero delay" in name)
+                eligible = (nb >= 6) and (na >= 2 or nh >= 1)
+                all_joys.append((idx, iid, j, is_arcade, eligible, nb))
             except Exception:
                 pass
+
+        filtered = [item for item in all_joys if item[4]]
+        chosen = filtered if filtered else all_joys
+        chosen.sort(key=lambda item: (not item[3], -(1 if item[5] >= 8 else 0), item[0]))
+
+        new_joys = {}
+        ordered = []
+        for _, iid, j, _, _, _ in chosen:
+            new_joys[iid] = j
+            ordered.append(iid)
         self.joys = new_joys
         self.ordered_ids = ordered
 
