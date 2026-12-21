@@ -62,8 +62,8 @@ Du kan kombinera med extra flaggor direkt till `./main.sh`:
 
 | Flagga | Beskrivning |
 | :--- | :--- |
-| `--arcade` | Aktiverar arkadkabinettsläge (dubbla DragonRise-spakar, Hot-Join för Spelare 2 och menyn `ARKADKONTROLLER`) |
-| `--keypad6` | Redundansläge för 6-knappars keypad (standard när `main.sh` körs utan `--arcade`) |
+| `--arcade` | Aktiverar arkadkabinettsläge (standard via `./main.sh`: dubbla DragonRise-spakar, Hot-Join för Spelare 2 och menyn `ARKADKONTROLLER`) |
+| `--keypad6` | Redundansläge för 6-knappars keypad (skickas explicit vid behov, t.ex. `./main.sh --keypad6`) |
 | `--windowed` | Kör i skalbart fönsterläge istället för helskärm |
 | `--resolution WxH` | Ange fysisk skärm-/fönsterupplösning (t.ex. `1024x576`, `1920x1080`) |
 | `--controls <fil>` | Läser in en anpassad JSON-fil för knappar (annars `settings/controls.json`) |

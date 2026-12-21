@@ -271,7 +271,7 @@ def present_frame():
 
 # Nätverkskonstanter & Semantisk Versionshantering (SemVer)
 GAME_ID = "FINSPANG_1925_V1"
-GAME_VERSION = "v2.1.1"
+GAME_VERSION = "v2.1.2"
 DISCOVERY_PORT = 47777
 GAME_PORT = 47778
 MAX_PLAYERS = 4
@@ -3881,6 +3881,7 @@ def show_splash_screen():
         ("STARTA SPEL", "HOST", True),
         ("GÅ MED I SPEL", "LOBBY", not args.arcade),
         ("INSTÄLLNINGAR", "SETTINGS", True),
+        ("AVSLUTA", "QUIT", True),
     ]
     selected_option = 0
     blink_timer = 0
@@ -3934,7 +3935,7 @@ def show_splash_screen():
                 elif controls.is_action(event):
                     _, action_code, enabled = menu_options[selected_option]
                     if enabled:
-                        sfx.play("coin")
+                        sfx.play("click" if action_code == "QUIT" else "coin")
                         return action_code
 
         screen.fill(BLACK)
@@ -3959,8 +3960,8 @@ def show_splash_screen():
         screen.blit(pygame.transform.scale(PLAYER_SPRITES[0], (64, 64)), (86, 44))
         screen.blit(pygame.transform.scale(SPRITE_ENEMY, (64, 64)), (WIDTH - 150, 44))
 
-        # Topp 5 Tavla (rullar mellan SOLO 1P och CO-OP 2P var 5:e sekund)
-        board_rect = pygame.Rect(WIDTH // 2 - 210, 168, 420, 205)
+        # Topp 5 Tavla (rullar mellan SOLO och CO-OP var 5:e sekund)
+        board_rect = pygame.Rect(WIDTH // 2 - 210, 162, 420, 198)
         board_surf = pygame.Surface(board_rect.size, pygame.SRCALPHA)
         board_surf.fill((16, 16, 20, 175))
         screen.blit(board_surf, board_rect.topleft)
@@ -3970,19 +3971,19 @@ def show_splash_screen():
         active_scores = coop_scores if hs_idx == 1 else solo_scores
         board_title = "MEST FRUKTADE • CO-OP" if hs_idx == 1 else "MEST FRUKTADE • SOLO"
         header = render_deco_text(board_title, hud_font, WHITE, letter_spacing=2)
-        screen.blit(header, (WIDTH // 2 - header.get_width() // 2, 180))
+        screen.blit(header, (WIDTH // 2 - header.get_width() // 2, 172))
         for dot_i in (0, 1):
             dx_c = board_rect.right - 28 + dot_i * 12
-            dy_c = 188
+            dy_c = 180
             pts = [(dx_c, dy_c - 4), (dx_c + 4, dy_c), (dx_c, dy_c + 4), (dx_c - 4, dy_c)]
             if dot_i == hs_idx:
                 pygame.draw.polygon(screen, WHITE, pts)
             else:
                 pygame.draw.polygon(screen, MID_GRAY, pts, 1)
-        pygame.draw.line(screen, MID_GRAY, (board_rect.left + 30, 206), (board_rect.right - 30, 206), 1)
+        pygame.draw.line(screen, MID_GRAY, (board_rect.left + 30, 198), (board_rect.right - 30, 198), 1)
 
         for idx, entry in enumerate(active_scores[:5]):
-            y_pos = 218 + idx * 29
+            y_pos = 209 + idx * 28
             rank_str = f"{idx + 1}.  {entry['name']}"
             val_str = f"{format_hs_level(entry)}   ${entry['score']}"
             color = WHITE if idx == 0 else SILVER
@@ -3991,11 +3992,11 @@ def show_splash_screen():
             screen.blit(r_surf, (board_rect.left + 32, y_pos))
             screen.blit(v_surf, (board_rect.right - v_surf.get_width() - 32, y_pos))
 
-        # Menyval: STARTA SPEL / GÅ MED I SPEL (gråad i arkadläge) / INSTÄLLNINGAR
+        # Menyval: STARTA SPEL / GÅ MED I SPEL (gråad i arkadläge) / INSTÄLLNINGAR / AVSLUTA
         for idx, (opt, _, enabled) in enumerate(menu_options):
-            oy = 390 + idx * 44
+            oy = 372 + idx * 41
             is_sel = enabled and (idx == selected_option)
-            btn_rect = pygame.Rect(WIDTH // 2 - 170, oy, 340, 36)
+            btn_rect = pygame.Rect(WIDTH // 2 - 170, oy, 340, 34)
             if not enabled:
                 pygame.draw.rect(screen, (16, 16, 20), btn_rect)
                 pygame.draw.rect(screen, (48, 48, 56), btn_rect, 1)
@@ -4013,7 +4014,7 @@ def show_splash_screen():
                 txt_col = SILVER
 
             opt_surf = render_deco_text(label_text, sub_font, txt_col, letter_spacing=3)
-            screen.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy + 8))
+            screen.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy + (34 - opt_surf.get_height()) // 2))
 
         ctrl_text = f"UPP/NER: VÄLJ   |   {controls.action_label}: BEKRÄFTA"
         if args.arcade:

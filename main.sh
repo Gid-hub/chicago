@@ -10,7 +10,7 @@ else
     PYTHON="python3"
 fi
 
-EXTRA_FLAG="--keypad6"
+EXTRA_FLAG="--arcade"
 for arg in "$@"; do
     if [ "$arg" = "--arcade" ] || [ "$arg" = "--keypad6" ]; then
         EXTRA_FLAG=""
