@@ -10,4 +10,12 @@ else
     PYTHON="python3"
 fi
 
-exec "$PYTHON" "$SCRIPT_DIR/src/chicago_1925.py" --keypad6 "$@"
+EXTRA_FLAG="--keypad6"
+for arg in "$@"; do
+    if [ "$arg" = "--arcade" ] || [ "$arg" = "--keypad6" ]; then
+        EXTRA_FLAG=""
+        break
+    fi
+done
+
+exec "$PYTHON" "$SCRIPT_DIR/src/chicago_1925.py" $EXTRA_FLAG "$@"

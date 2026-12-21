@@ -171,6 +171,7 @@ parser = argparse.ArgumentParser(description="FULAST I FINSPÅNG - 1925 - Noir A
 parser.add_argument("--windowed", action="store_true", help="Kör i fönsterläge istället för helskärm")
 parser.add_argument("--resolution", type=str, default=None, help="Skärmupplösning B×H, t.ex. 1024x576 eller 1920x1080")
 parser.add_argument("--keypad6", action="store_true", help="Aktivera 6-knappars keypad-läge (2=upp, 4=vänster, 5=ner, 6=höger, 1/3=skjut/välj)")
+parser.add_argument("--arcade", action="store_true", help="Aktivera arkadkabinett-läge (DragonRise K1-K8)")
 parser.add_argument("--controls", type=str, default=None, help="Sökväg till anpassad JSON-fil för knappar (standard: settings/controls.json om den finns)")
 parser.add_argument("--boss", action="store_true", help="Hoppa direkt till bossfajten mot BARON BRÄNNVIN")
 args, _ = parser.parse_known_args()
@@ -1617,6 +1618,7 @@ CONTROLS_FILE = os.path.join(SETTINGS_DIR, "controls.json")
 
 KEY_PRESETS = {
     "default": {},
+    "arcade": {},
     "keypad6": {
         "up": ["2", "kp2"],
         "down": ["5", "kp5"],
@@ -1704,7 +1706,9 @@ class InputConfig:
         self.menu_right = self.base_right | self.custom_right
         self.menu_action = self.base_menu_action | self.custom_action
 
-        if self.active_preset == "keypad6":
+        if self.active_preset == "arcade":
+            self.custom_label = "ARKADKABINETT (K1-K8)"
+        elif self.active_preset == "keypad6":
             self.custom_label = "KEYPAD 1-6"
         elif any((self.custom_up, self.custom_down, self.custom_left, self.custom_right, self.custom_action)):
             self.custom_label = "ANPASSAD STYRNING"
@@ -1755,9 +1759,336 @@ class InputConfig:
         )
         dx = (-1 if go_left else 0) + (1 if go_right else 0)
         dy = (-1 if go_up else 0) + (1 if go_down else 0)
+        jdx, jdy, jshoot, _, _, _ = arcade_joys.get_stick_input(0)
+        dx = max(-1, min(1, dx + jdx))
+        dy = max(-1, min(1, dy + jdy))
+        want_shoot = want_shoot or jshoot
         return dx, dy, want_shoot
 
-controls = InputConfig(preset="keypad6" if args.keypad6 else None, config_path=args.controls)
+
+FIXED_ARCADE_START_BTN = 6  # K7 (fast framsida: Start / Bekräfta / P2 Gå med på Spak 2)
+FIXED_ARCADE_MODE_BTN = 7   # K8 (fast framsida: Tillbaka / Musik, K7+K8 = Meny)
+ARCADE_MAPPABLE_ACTIONS = ("shoot", "back", "music")
+
+DEFAULT_ARCADE_STICK = {
+    "invert_x": False,
+    "invert_y": False,
+    "swap_xy": False,
+    "shoot": 0,      # K1 (ovansida: Skjut / Bekräfta)
+    "back": 2,       # K3 (ovansida: Tillbaka i meny)
+    "music": 5,      # K6 (ovansida: Musik på/av)
+}
+DEFAULT_ARCADE_CONFIG = {
+    "swap_sticks": False,
+    "sticks": [dict(DEFAULT_ARCADE_STICK), dict(DEFAULT_ARCADE_STICK)],
+}
+
+
+def fmt_arcade_btn(btn_idx):
+    if isinstance(btn_idx, int) and btn_idx >= 0:
+        return f"K{btn_idx + 1}"
+    return "AV"
+
+
+class ArcadeJoystickManager:
+    def __init__(self, controls_path=None, enabled=True):
+        self.enabled = bool(enabled)
+        self.controls_path = controls_path or CONTROLS_FILE
+        self.config = {
+            "swap_sticks": False,
+            "sticks": [dict(DEFAULT_ARCADE_STICK), dict(DEFAULT_ARCADE_STICK)],
+        }
+        self.joys = {}          # {instance_id: Joystick}
+        self.ordered_ids = []   # [instance_id, ...]
+        self.assigned_ids = [None, None]
+        self._menu_dir = [0, 0]
+        self._menu_next_ms = 0
+        self._prev_btns = [set(), set()]
+        self._load_config()
+        self.refresh()
+
+    def _load_config(self):
+        if not self.controls_path or not os.path.exists(self.controls_path):
+            return
+        try:
+            with open(self.controls_path, "r", encoding="utf-8") as cf:
+                raw = json.load(cf)
+            arc = raw.get("arcade") if isinstance(raw, dict) else None
+            if not isinstance(arc, dict):
+                return
+            self.config["swap_sticks"] = bool(arc.get("swap_sticks", False))
+            sticks_in = arc.get("sticks")
+            if isinstance(sticks_in, list):
+                for s_i in (0, 1):
+                    if s_i < len(sticks_in) and isinstance(sticks_in[s_i], dict):
+                        sc = dict(DEFAULT_ARCADE_STICK)
+                        sc["invert_x"] = bool(sticks_in[s_i].get("invert_x", False))
+                        sc["invert_y"] = bool(sticks_in[s_i].get("invert_y", False))
+                        sc["swap_xy"] = bool(sticks_in[s_i].get("swap_xy", False))
+                        for b_key in ARCADE_MAPPABLE_ACTIONS:
+                            val = sticks_in[s_i].get(b_key)
+                            if isinstance(val, int) and -1 <= val <= 5:
+                                sc[b_key] = val
+                        self.config["sticks"][s_i] = sc
+        except Exception:
+            pass
+
+    def save_config(self):
+        if not self.controls_path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.controls_path), exist_ok=True)
+            data = {}
+            if os.path.exists(self.controls_path):
+                try:
+                    with open(self.controls_path, "r", encoding="utf-8") as cf:
+                        loaded = json.load(cf)
+                        if isinstance(loaded, dict):
+                            data = loaded
+                except Exception:
+                    data = {}
+            data["arcade"] = {
+                "swap_sticks": bool(self.config.get("swap_sticks", False)),
+                "sticks": [dict(self.config["sticks"][0]), dict(self.config["sticks"][1])],
+            }
+            with open(self.controls_path, "w", encoding="utf-8") as cf:
+                json.dump(data, cf, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
+    def refresh(self):
+        if not self.enabled:
+            self.joys = {}
+            self.ordered_ids = []
+            self.assigned_ids = [None, None]
+            return
+        try:
+            if not pygame.joystick.get_init():
+                pygame.joystick.init()
+            count = pygame.joystick.get_count()
+        except Exception:
+            self.joys = {}
+            self.ordered_ids = []
+            self.assigned_ids = [None, None]
+            return
+        new_joys = {}
+        ordered = []
+        for idx in range(count):
+            try:
+                j = pygame.joystick.Joystick(idx)
+                if not j.get_init():
+                    j.init()
+                iid = j.get_instance_id()
+                new_joys[iid] = j
+                ordered.append(iid)
+            except Exception:
+                pass
+        self.joys = new_joys
+        self.ordered_ids = ordered
+
+        # Behåll befintliga tilldelningar om de fortfarande är anslutna
+        a0 = self.assigned_ids[0] if self.assigned_ids[0] in new_joys else None
+        a1 = self.assigned_ids[1] if self.assigned_ids[1] in new_joys else None
+        if a0 is None and a1 is None:
+            if len(ordered) >= 2 and self.config.get("swap_sticks", False):
+                a0, a1 = ordered[1], ordered[0]
+            else:
+                a0 = ordered[0] if len(ordered) >= 1 else None
+                a1 = ordered[1] if len(ordered) >= 2 else None
+        else:
+            remaining = [iid for iid in ordered if iid not in (a0, a1)]
+            if a0 is None and remaining:
+                a0 = remaining.pop(0)
+            if a1 is None and remaining:
+                a1 = remaining.pop(0)
+        self.assigned_ids = [a0, a1]
+
+    def get_joy(self, slot):
+        if slot not in (0, 1):
+            return None
+        iid = self.assigned_ids[slot]
+        return self.joys.get(iid) if iid is not None else None
+
+    def get_slot_name(self, slot):
+        j = self.get_joy(slot)
+        if j is None:
+            return "EJ ANSLUTEN"
+        try:
+            return f"{j.get_name()} (ID {self.assigned_ids[slot]})"
+        except Exception:
+            return f"SPAK {slot + 1}"
+
+    def assign_stick(self, slot, instance_id):
+        if slot not in (0, 1) or instance_id not in self.joys:
+            return
+        other = 1 - slot
+        if self.assigned_ids[other] == instance_id:
+            self.assigned_ids[other] = self.assigned_ids[slot]
+        self.assigned_ids[slot] = instance_id
+        if len(self.ordered_ids) >= 2 and self.assigned_ids[0] in self.ordered_ids:
+            self.config["swap_sticks"] = (self.assigned_ids[0] != self.ordered_ids[0])
+        self.save_config()
+
+    def swap_sticks(self):
+        self.config["swap_sticks"] = not bool(self.config.get("swap_sticks", False))
+        self.assigned_ids = [self.assigned_ids[1], self.assigned_ids[0]]
+        self.save_config()
+
+    def toggle_invert(self, slot, axis):
+        if slot not in (0, 1):
+            return
+        key = "swap_xy" if axis == "swap_xy" else ("invert_x" if axis == "x" else "invert_y")
+        self.config["sticks"][slot][key] = not bool(self.config["sticks"][slot].get(key, False))
+        self.save_config()
+
+    def set_button(self, slot, action_name, btn_idx):
+        if slot not in (0, 1) or action_name not in ARCADE_MAPPABLE_ACTIONS:
+            return
+        idx = int(btn_idx)
+        if not (-1 <= idx <= 5):
+            return
+        self.config["sticks"][slot][action_name] = idx
+        self.save_config()
+
+    def step_button(self, slot, action_name, direction=1):
+        if slot not in (0, 1) or action_name not in ARCADE_MAPPABLE_ACTIONS:
+            return
+        choices = [-1, 0, 1, 2, 3, 4, 5]
+        cur = self.config["sticks"][slot].get(action_name, -1)
+        idx = choices.index(cur) if cur in choices else 0
+        self.config["sticks"][slot][action_name] = choices[(idx + direction) % len(choices)]
+        self.save_config()
+
+    def reset_defaults(self):
+        self.config = {
+            "swap_sticks": False,
+            "sticks": [dict(DEFAULT_ARCADE_STICK), dict(DEFAULT_ARCADE_STICK)],
+        }
+        self.assigned_ids = [None, None]
+        self.refresh()
+        self.save_config()
+
+    def get_stick_axes(self, slot):
+        j = self.get_joy(slot)
+        if j is None:
+            return 0, 0
+        dx, dy = 0, 0
+        try:
+            n_axes = j.get_numaxes()
+            if n_axes >= 1:
+                ax = j.get_axis(0)
+                if ax < -0.45:
+                    dx = -1
+                elif ax > 0.45:
+                    dx = 1
+            if n_axes >= 2:
+                ay = j.get_axis(1)
+                if ay < -0.45:
+                    dy = -1
+                elif ay > 0.45:
+                    dy = 1
+            if j.get_numhats() > 0:
+                hx, hy = j.get_hat(0)
+                if hx != 0:
+                    dx = 1 if hx > 0 else -1
+                if hy != 0:
+                    dy = -1 if hy > 0 else 1
+        except Exception:
+            return 0, 0
+        sc = self.config["sticks"][slot]
+        if sc.get("swap_xy"):
+            dx, dy = dy, dx
+        if sc.get("invert_x"):
+            dx = -dx
+        if sc.get("invert_y"):
+            dy = -dy
+        return dx, dy
+
+    def get_pressed_buttons(self, slot):
+        j = self.get_joy(slot)
+        if j is None:
+            return set()
+        pressed = set()
+        try:
+            nb = min(16, j.get_numbuttons())
+            for b in range(nb):
+                if j.get_button(b):
+                    pressed.add(b)
+        except Exception:
+            pass
+        return pressed
+
+    def get_stick_input(self, slot):
+        if not self.enabled or self.get_joy(slot) is None:
+            return 0, 0, False, False, False, False
+        dx, dy = self.get_stick_axes(slot)
+        pressed = self.get_pressed_buttons(slot)
+        sc = self.config["sticks"][slot]
+        shoot_held = sc.get("shoot") in pressed
+        start_held = FIXED_ARCADE_START_BTN in pressed
+        mode_held = FIXED_ARCADE_MODE_BTN in pressed
+        music_held = sc.get("music") in pressed
+        return dx, dy, shoot_held, start_held, mode_held, music_held
+
+    def translate_events(self, raw_events, menu_slot=None):
+        out = list(raw_events)
+        if not self.enabled:
+            return out
+        hotplug_ev = tuple(
+            ev_t for ev_t in (getattr(pygame, "JOYDEVICEADDED", None), getattr(pygame, "JOYDEVICEREMOVED", None)) if ev_t is not None
+        )
+        for ev in raw_events:
+            if hotplug_ev and ev.type in hotplug_ev:
+                self.refresh()
+                break
+
+        if not self.joys:
+            return out
+
+        now_ms = pygame.time.get_ticks()
+        dir_slot = menu_slot if (menu_slot in (0, 1) and self.get_joy(menu_slot) is not None) else 0
+        j0_dx, j0_dy, _, _, _, _ = self.get_stick_input(dir_slot)
+        cur_dir = [j0_dx, j0_dy]
+        if cur_dir != [0, 0]:
+            if cur_dir != self._menu_dir or now_ms >= self._menu_next_ms:
+                delay = 320 if cur_dir != self._menu_dir else 110
+                self._menu_dir = list(cur_dir)
+                self._menu_next_ms = now_ms + delay
+                if cur_dir[1] < 0:
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_UP, mod=0))
+                elif cur_dir[1] > 0:
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0))
+                if cur_dir[0] < 0:
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT, mod=0))
+                elif cur_dir[0] > 0:
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0))
+        else:
+            self._menu_dir = [0, 0]
+
+        for slot in (0, 1):
+            cur_btns = self.get_pressed_buttons(slot)
+            new_btns = cur_btns - self._prev_btns[slot]
+            self._prev_btns[slot] = cur_btns
+            if new_btns:
+                sc = self.config["sticks"][slot]
+                if (sc.get("shoot") in new_btns) or (FIXED_ARCADE_START_BTN in new_btns):
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0))
+                if (sc.get("back") in new_btns) or (FIXED_ARCADE_MODE_BTN in new_btns):
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0))
+                if sc.get("music") in new_btns:
+                    out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_m, mod=0))
+        return out
+
+
+controls = InputConfig(
+    preset=("arcade" if args.arcade else ("keypad6" if args.keypad6 else None)),
+    config_path=args.controls,
+)
+arcade_joys = ArcadeJoystickManager(controls_path=args.controls or CONTROLS_FILE, enabled=bool(args.arcade))
+
+
+def get_events(menu_slot=None):
+    return arcade_joys.translate_events(pygame.event.get(), menu_slot=menu_slot)
 
 _FONT_CACHE = {}
 
@@ -1810,10 +2141,25 @@ lobby_font = get_font(28)
 sub_font = get_font(18)
 hud_font = get_font(14)
 letter_font = get_font(42)
+def _build_player_tag_badge(label, fg_col, border_col):
+    txt = hud_font.render(label, True, fg_col)
+    bw = txt.get_width() + 8
+    bh = txt.get_height() + 4
+    surf = pygame.Surface((bw, bh + 4), pygame.SRCALPHA)
+    pygame.draw.rect(surf, (14, 14, 18), (0, 0, bw, bh))
+    pygame.draw.rect(surf, border_col, (0, 0, bw, bh), 1)
+    cx = bw // 2
+    pygame.draw.polygon(surf, (14, 14, 18), [(cx - 3, bh - 1), (cx + 3, bh - 1), (cx, bh + 3)])
+    pygame.draw.line(surf, border_col, (cx - 3, bh - 1), (cx, bh + 3), 1)
+    pygame.draw.line(surf, border_col, (cx + 3, bh - 1), (cx, bh + 3), 1)
+    surf.blit(txt, (4, 2))
+    return surf
+
+
 PLAYER_TAGS = {
     slot: (
-        hud_font.render(f"P{slot + 1}", True, WHITE),
-        hud_font.render(f"P{slot + 1}", True, SILVER),
+        _build_player_tag_badge(f"P{slot + 1}", WHITE, WHITE),
+        _build_player_tag_badge(f"P{slot + 1}", SILVER, SILVER),
     )
     for slot in range(MAX_PLAYERS)
 }
@@ -1827,6 +2173,14 @@ DEFAULT_SCORES = [
     {"name": "TRAS-OLLE", "score": 250,  "level": 1},
 ]
 
+DEFAULT_COOP_SCORES = [
+    {"name": "KALLE / FILIP", "score": 2400, "level": 4},
+    {"name": "BERRA / SIGGE", "score": 1800, "level": 3},
+    {"name": "OLLE / GURRA",  "score": 1300, "level": 3},
+    {"name": "KENNY / JAN",   "score": 900,  "level": 2},
+    {"name": "NISSE / MALTE", "score": 500,  "level": 1},
+]
+
 LEGACY_DEFAULT_MAP = {
     ("CAP", 1500, 4): "AL CAPONE",
     ("BUG", 1100, 3): "BUGS MORAN",
@@ -1835,38 +2189,71 @@ LEGACY_DEFAULT_MAP = {
     ("ELI", 250, 1): "ELIOT NESS",
 }
 
-def load_highscores():
-    if os.path.exists(HIGHSCORE_FILE):
-        try:
-            with open(HIGHSCORE_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, list) and len(data) > 0:
-                    migrated = False
-                    for entry in data:
-                        key = (entry.get("name"), entry.get("score"), entry.get("level", 1))
-                        if key in LEGACY_DEFAULT_MAP:
-                            entry["name"] = LEGACY_DEFAULT_MAP[key]
-                            migrated = True
-                    scores = sorted(data, key=lambda x: x["score"], reverse=True)[:5]
-                    if migrated:
-                        save_highscores(scores)
-                    return scores
-        except Exception:
-            pass
-    save_highscores(DEFAULT_SCORES)
-    return [dict(e) for e in DEFAULT_SCORES]
 
-def save_highscores(scores):
-    scores = sorted(scores, key=lambda x: x["score"], reverse=True)[:5]
+def _normalize_hs_list(entries, defaults):
+    if not isinstance(entries, list) or len(entries) == 0:
+        return [dict(e) for e in defaults]
+    cleaned = [dict(e) for e in entries if isinstance(e, dict) and "score" in e and "name" in e]
+    if not cleaned:
+        return [dict(e) for e in defaults]
+    return sorted(cleaned, key=lambda x: x["score"], reverse=True)[:5]
+
+
+def save_all_highscores(solo_scores, coop_scores):
+    solo_sorted = _normalize_hs_list(solo_scores, DEFAULT_SCORES)
+    coop_sorted = _normalize_hs_list(coop_scores, DEFAULT_COOP_SCORES)
     try:
         data_dir = os.path.dirname(HIGHSCORE_FILE)
         if data_dir:
             os.makedirs(data_dir, exist_ok=True)
         with open(HIGHSCORE_FILE, "w", encoding="utf-8") as f:
-            json.dump(scores, f, indent=2)
+            json.dump({"solo": solo_sorted, "coop": coop_sorted}, f, indent=2)
     except Exception:
         pass
-    return scores
+    return {"solo": solo_sorted, "coop": coop_sorted}
+
+
+def load_all_highscores():
+    if os.path.exists(HIGHSCORE_FILE):
+        try:
+            with open(HIGHSCORE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list) and len(data) > 0:
+                    for entry in data:
+                        if isinstance(entry, dict):
+                            key = (entry.get("name"), entry.get("score"), entry.get("level", 1))
+                            if key in LEGACY_DEFAULT_MAP:
+                                entry["name"] = LEGACY_DEFAULT_MAP[key]
+                    solo = _normalize_hs_list(data, DEFAULT_SCORES)
+                    coop = [dict(e) for e in DEFAULT_COOP_SCORES]
+                    save_all_highscores(solo, coop)
+                    return {"solo": solo, "coop": coop}
+                if isinstance(data, dict):
+                    solo = _normalize_hs_list(data.get("solo"), DEFAULT_SCORES)
+                    coop = _normalize_hs_list(data.get("coop"), DEFAULT_COOP_SCORES)
+                    return {"solo": solo, "coop": coop}
+        except Exception:
+            pass
+    return save_all_highscores(DEFAULT_SCORES, DEFAULT_COOP_SCORES)
+
+
+def load_highscores(mode="solo"):
+    key = "coop" if mode == "coop" else "solo"
+    return load_all_highscores()[key]
+
+
+def save_highscores(scores, mode="solo"):
+    all_hs = load_all_highscores()
+    key = "coop" if mode == "coop" else "solo"
+    if key == "coop":
+        res = save_all_highscores(all_hs["solo"], scores)
+    else:
+        res = save_all_highscores(scores, all_hs["coop"])
+    return res[key]
+
+
+def reset_all_highscores():
+    return save_all_highscores(DEFAULT_SCORES, DEFAULT_COOP_SCORES)
 
 def qualifies_for_highscore(score, scores):
     return score > 0 and (len(scores) < 5 or score > scores[-1]["score"])
@@ -2173,7 +2560,7 @@ def show_lobby_screen(client_id, player_name):
         else:
             selected_idx = 0
 
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 cleanup()
                 return "QUIT", None
@@ -2280,7 +2667,7 @@ def show_controls_screen():
     pygame.event.clear(pygame.KEYDOWN)
     while True:
         clock.tick(60)
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
@@ -2330,6 +2717,22 @@ def show_controls_screen():
             screen.blit(s2, (WIDTH // 2 - s2.get_width() // 2, box.top + 292))
             foot_str = "SKJUT / VÄNSTER: TILLBAKA TILL INSTÄLLNINGAR"
 
+        elif controls.active_preset == "arcade":
+            s0, s1 = arcade_joys.config["sticks"][0], arcade_joys.config["sticks"][1]
+            rows = [
+                ("ARKADKABINETT • DRAGONRISE K1-K8", WHITE),
+                ("  Rörelse           : ARKADSPAK 1 (P2: SPAK 2)", SILVER),
+                (f"  Skjut / Bekräfta  : {fmt_arcade_btn(s0.get('shoot'))}  (Spak 2: {fmt_arcade_btn(s1.get('shoot'))})", SILVER),
+                (f"  Tillbaka / Musik  : {fmt_arcade_btn(s0.get('back'))} / {fmt_arcade_btn(s0.get('music'))}  (Ovansida K1-K6)", SILVER),
+                ("  Fasta framsida    : K7 (Start / P2 Gå med)  •  K8 (Tillbaka/Musik)  •  K7+K8 (Meny)", SILVER),
+            ]
+            for idx, (line, col) in enumerate(rows):
+                txt = hud_font.render(line, True, col)
+                if txt.get_width() > box.width - 56:
+                    txt = pygame.transform.smoothscale(txt, (box.width - 56, txt.get_height()))
+                screen.blit(txt, (box.left + 28, box.top + 52 + idx * 42))
+            foot_str = "SKJUT / VÄNSTER / ESC: TILLBAKA TILL INSTÄLLNINGAR"
+
         elif controls.custom_label:
             rows = [
                 ("ANPASSAD STYRNING", WHITE),
@@ -2359,6 +2762,383 @@ def show_controls_screen():
 
         foot = hud_font.render(foot_str, True, SILVER)
         screen.blit(foot, (WIDTH // 2 - foot.get_width() // 2, 535))
+
+        draw_film_grain(screen)
+        present_frame()
+
+
+def show_arcade_setup_screen():
+    arcade_joys.refresh()
+    pygame.event.clear()
+
+    def _capture_stick(slot_num):
+        prompt = f"RÖR SPAK {slot_num} ELLER TRYCK EN KNAPP FÖR SPELARE {slot_num}"
+        sub = "ESC = AVBRYT" if slot_num == 1 else "ESC = HOPPA ÖVER SPAK 2"
+        pygame.event.clear()
+        while True:
+            clock.tick(60)
+            for ev in pygame.event.get():
+                if is_service_exit(ev):
+                    return "QUIT"
+                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                    sfx.play("click")
+                    return None
+                if ev.type == pygame.JOYBUTTONDOWN:
+                    sfx.play("key")
+                    return ev.instance_id
+                if ev.type == pygame.JOYAXISMOTION and ev.axis in (0, 1) and abs(ev.value) > 0.65:
+                    sfx.play("key")
+                    return ev.instance_id
+                if ev.type == pygame.JOYHATMOTION and ev.value != (0, 0):
+                    sfx.play("key")
+                    return ev.instance_id
+            screen.fill(BLACK)
+            draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
+            m_box = pygame.Rect(110, 220, WIDTH - 220, 170)
+            pygame.draw.rect(screen, (18, 18, 22), m_box)
+            pygame.draw.rect(screen, WHITE, m_box, 2)
+            t1 = render_deco_text(f"IDENTIFIERA SPAK {slot_num}", sub_font, WHITE, letter_spacing=3)
+            t2 = hud_font.render(prompt, True, SILVER)
+            t3 = hud_font.render(sub, True, MID_GRAY)
+            screen.blit(t1, (WIDTH // 2 - t1.get_width() // 2, m_box.top + 28))
+            screen.blit(t2, (WIDTH // 2 - t2.get_width() // 2, m_box.top + 82))
+            screen.blit(t3, (WIDTH // 2 - t3.get_width() // 2, m_box.top + 122))
+            draw_film_grain(screen)
+            present_frame()
+
+    def _capture_button(slot, label):
+        target_iid = arcade_joys.assigned_ids[slot]
+        pygame.event.clear()
+        cap_note = "ESC = BEHÅLL NUVARANDE  •  K7/K8 ÄR FASTA"
+        while True:
+            clock.tick(60)
+            for ev in pygame.event.get():
+                if is_service_exit(ev):
+                    return "QUIT"
+                if ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE:
+                    sfx.play("click")
+                    return None
+                if ev.type == pygame.JOYBUTTONDOWN:
+                    if target_iid is None or ev.instance_id == target_iid:
+                        if 0 <= ev.button <= 5:
+                            sfx.play("click")
+                            return ev.button
+                        cap_note = "K7/K8 ÄR FASTA • TRYCK K1-K6 • ESC = AVBRYT"
+                        sfx.play("click")
+            screen.fill(BLACK)
+            draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
+            m_box = pygame.Rect(110, 220, WIDTH - 220, 170)
+            pygame.draw.rect(screen, (18, 18, 22), m_box)
+            pygame.draw.rect(screen, WHITE, m_box, 2)
+            t1 = render_deco_text(f"MAPPA SPAK {slot + 1}", sub_font, WHITE, letter_spacing=3)
+            t2 = hud_font.render(f"TRYCK KNAPP FÖR: {label}", True, SILVER)
+            t3 = hud_font.render(cap_note, True, MID_GRAY)
+            screen.blit(t1, (WIDTH // 2 - t1.get_width() // 2, m_box.top + 28))
+            screen.blit(t2, (WIDTH // 2 - t2.get_width() // 2, m_box.top + 82))
+            screen.blit(t3, (WIDTH // 2 - t3.get_width() // 2, m_box.top + 122))
+            draw_film_grain(screen)
+            present_frame()
+
+    def _draw_live_tester(slot_filter=None):
+        live_box = pygame.Rect(76, 462, WIDTH - 152, 86)
+        pygame.draw.rect(screen, (14, 14, 18), live_box)
+        pygame.draw.rect(screen, MID_GRAY, live_box, 1)
+        lt = hud_font.render("LIVE-TEST (EFTER INVERTERING)   •   K1-K6: OVANSIDA   •   K7-K8: FRAMSIDA", True, SILVER)
+        screen.blit(lt, (live_box.centerx - lt.get_width() // 2, live_box.top + 8))
+        slots = [slot_filter] if slot_filter in (0, 1) else [0, 1]
+        for row_i, slot_i in enumerate(slots):
+            sdx, sdy = arcade_joys.get_stick_axes(slot_i)
+            btns = sorted(arcade_joys.get_pressed_buttons(slot_i))
+            dir_str = f"{'↑' if sdy < 0 else '·'} {'↓' if sdy > 0 else '·'} {'←' if sdx < 0 else '·'} {'→' if sdx > 0 else '·'}"
+            btn_str = " ".join(fmt_arcade_btn(b) for b in btns) if btns else "-"
+            line = f"SPAK {slot_i + 1}: [{dir_str}]   KNAPPAR: {btn_str}"
+            screen.blit(hud_font.render(line, True, WHITE if btns or sdx or sdy else MID_GRAY), (live_box.left + 18, live_box.top + 34 + row_i * 22))
+
+    def _run_arcade_buttons_submenu(slot):
+        b_rows = [
+            ("SKJUT / BEKRÄFTA", "shoot", "SKJUT / BEKRÄFTA (K1-K6)"),
+            ("TILLBAKA (MENY)", "back", "TILLBAKA I MENY (K1-K6)"),
+            ("MUSIK PÅ / AV", "music", "MUSIK PÅ / AV (K1-K6)"),
+            ("TILLBAKA", "close", ""),
+        ]
+        b_sel = 0
+        b_msg, b_until = "", 0
+        fixed_info = (
+            "FASTA FRAMSIDA: K7 = START/BEKRÄFTA  •  K8 = TILLBAKA/MUSIK  •  K7+K8 = MENY"
+            if slot == 0
+            else "FASTA FRAMSIDA: K7 = START/P2 GÅ MED  •  K8 = TILLBAKA/MUSIK  •  K7+K8 = MENY"
+        )
+        while True:
+            clock.tick(60)
+            now_ms = pygame.time.get_ticks()
+            for event in get_events():
+                if is_service_exit(event):
+                    return "QUIT"
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_m:
+                        toggle_music_hotkey()
+                    elif event.key == pygame.K_ESCAPE:
+                        sfx.play("click")
+                        return "BACK"
+                    elif controls.is_up(event):
+                        b_sel = (b_sel - 1) % len(b_rows)
+                        sfx.play("click")
+                    elif controls.is_down(event):
+                        b_sel = (b_sel + 1) % len(b_rows)
+                        sfx.play("click")
+                    else:
+                        _, b_key, b_prompt = b_rows[b_sel]
+                        if b_key != "close" and (controls.is_left(event) or controls.is_right(event)):
+                            arcade_joys.step_button(slot, b_key, -1 if controls.is_left(event) else 1)
+                            sfx.play("click")
+                        elif controls.is_action(event):
+                            if b_key == "close":
+                                sfx.play("click")
+                                return "BACK"
+                            if arcade_joys.get_joy(slot) is None:
+                                b_msg = f"SPAK {slot + 1} EJ ANSLUTEN (ANVÄND VÄNSTER/HÖGER)"
+                                b_until = now_ms + 2200
+                                sfx.play("click")
+                            else:
+                                cap = _capture_button(slot, b_prompt)
+                                if cap == "QUIT":
+                                    return "QUIT"
+                                if isinstance(cap, int):
+                                    arcade_joys.set_button(slot, b_key, cap)
+                                    b_msg = f"{fmt_arcade_btn(cap)} SPARAD!"
+                                    b_until = now_ms + 1800
+
+            screen.fill(BLACK)
+            draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
+            hdr = render_deco_text(f"SPAK {slot + 1} • KNAPPAR (K1-K6)", sub_font, WHITE, letter_spacing=3)
+            screen.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 46))
+            sub = hud_font.render(f"ENHET: {arcade_joys.get_slot_name(slot)[:42]}", True, SILVER)
+            screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 86))
+
+            panel = pygame.Rect(92, 114, WIDTH - 184, 336)
+            pygame.draw.rect(screen, (18, 18, 22), panel)
+            pygame.draw.rect(screen, SILVER, panel, 1)
+            sc = arcade_joys.config["sticks"][slot]
+            for i_r, (lbl, b_key, _) in enumerate(b_rows):
+                ry = panel.top + 16 + i_r * 54
+                r_rect = pygame.Rect(panel.left + 16, ry, panel.width - 32, 42)
+                is_sel = (i_r == b_sel)
+                pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
+                pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
+                col = WHITE if is_sel else SILVER
+                by = ry + (42 - hud_font.get_height()) // 2
+                blit_aligned_text(screen, hud_font, lbl, col, r_rect.left + 14, by)
+                val = "[ SPAK ]" if b_key == "close" else f"< {fmt_arcade_btn(sc.get(b_key))} >"
+                blit_aligned_text(screen, hud_font, val, col, r_rect.right - 14, by, right_align=True)
+
+            info_rect = pygame.Rect(panel.left + 16, panel.bottom - 52, panel.width - 32, 36)
+            pygame.draw.rect(screen, (14, 14, 18), info_rect)
+            pygame.draw.rect(screen, MID_GRAY, info_rect, 1)
+            info_s = hud_font.render(fixed_info, True, SILVER)
+            if info_s.get_width() > info_rect.width - 16:
+                info_s = pygame.transform.smoothscale(info_s, (info_rect.width - 16, info_s.get_height()))
+            screen.blit(info_s, (info_rect.centerx - info_s.get_width() // 2, info_rect.centery - info_s.get_height() // 2))
+
+            _draw_live_tester(slot_filter=slot)
+            if b_msg and now_ms < b_until:
+                st = hud_font.render(b_msg, True, WHITE)
+                screen.blit(st, (WIDTH // 2 - st.get_width() // 2, 560))
+            else:
+                foot = hud_font.render("VÄNSTER/HÖGER: VÄLJ K1-K6/AV   •   SKJUT: TRYCK K1-K6   •   ESC: TILLBAKA", True, MID_GRAY)
+                screen.blit(foot, (WIDTH // 2 - foot.get_width() // 2, 560))
+            draw_film_grain(screen)
+            present_frame()
+
+    def _run_arcade_stick_submenu(slot):
+        s_rows = [
+            ("INVERTERA X (VÄNSTER / HÖGER)", "inv_x"),
+            ("INVERTERA Y (UPP / NER)", "inv_y"),
+            ("BYT AXEL X <-> Y (90°)", "swap_xy"),
+            ("MAPPA KNAPPAR (K1-K6)", "buttons"),
+            ("TILLBAKA", "back"),
+        ]
+        s_sel = 0
+        while True:
+            clock.tick(60)
+            for event in get_events():
+                if is_service_exit(event):
+                    return "QUIT"
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_m:
+                        toggle_music_hotkey()
+                    elif event.key == pygame.K_ESCAPE:
+                        sfx.play("click")
+                        return "BACK"
+                    elif controls.is_up(event):
+                        s_sel = (s_sel - 1) % len(s_rows)
+                        sfx.play("click")
+                    elif controls.is_down(event):
+                        s_sel = (s_sel + 1) % len(s_rows)
+                        sfx.play("click")
+                    else:
+                        _, s_kind = s_rows[s_sel]
+                        if s_kind in ("inv_x", "inv_y", "swap_xy") and (controls.is_left(event) or controls.is_right(event) or controls.is_action(event)):
+                            axis = "x" if s_kind == "inv_x" else ("y" if s_kind == "inv_y" else "swap_xy")
+                            arcade_joys.toggle_invert(slot, axis)
+                            sfx.play("click")
+                        elif controls.is_action(event):
+                            if s_kind == "buttons":
+                                sfx.play("click")
+                                if _run_arcade_buttons_submenu(slot) == "QUIT":
+                                    return "QUIT"
+                            elif s_kind == "back":
+                                sfx.play("click")
+                                return "BACK"
+
+            screen.fill(BLACK)
+            draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
+            hdr = render_deco_text(f"KONFIGURERA SPAK {slot + 1}", sub_font, WHITE, letter_spacing=3)
+            screen.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 46))
+            sub = hud_font.render(f"ENHET: {arcade_joys.get_slot_name(slot)[:42]}", True, SILVER)
+            screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, 86))
+
+            panel = pygame.Rect(92, 120, WIDTH - 184, 316)
+            pygame.draw.rect(screen, (18, 18, 22), panel)
+            pygame.draw.rect(screen, SILVER, panel, 1)
+            sc = arcade_joys.config["sticks"][slot]
+            for i_r, (lbl, s_kind) in enumerate(s_rows):
+                ry = panel.top + 16 + i_r * 58
+                r_rect = pygame.Rect(panel.left + 16, ry, panel.width - 32, 46)
+                is_sel = (i_r == s_sel)
+                pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
+                pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
+                col = WHITE if is_sel else SILVER
+                by = ry + (46 - hud_font.get_height()) // 2
+                blit_aligned_text(screen, hud_font, lbl, col, r_rect.left + 16, by)
+                if s_kind == "inv_x":
+                    val = "< PÅ >" if sc.get("invert_x") else "< AV >"
+                elif s_kind == "inv_y":
+                    val = "< PÅ >" if sc.get("invert_y") else "< AV >"
+                elif s_kind == "swap_xy":
+                    val = "< PÅ >" if sc.get("swap_xy") else "< AV >"
+                elif s_kind == "buttons":
+                    val = "[ ÖPPNA ]"
+                else:
+                    val = "[ ARKAD ]"
+                blit_aligned_text(screen, hud_font, val, col, r_rect.right - 16, by, right_align=True)
+
+            _draw_live_tester(slot_filter=slot)
+            foot = hud_font.render("UPP/NER: VÄLJ   •   VÄNSTER/HÖGER: ÄNDRA   •   SKJUT: ÖPPNA   •   ESC: TILLBAKA", True, MID_GRAY)
+            screen.blit(foot, (WIDTH // 2 - foot.get_width() // 2, 560))
+            draw_film_grain(screen)
+            present_frame()
+
+    rows = [
+        ("IDENTIFIERA SPAK 1 & 2", "identify"),
+        ("BYT PLATS SPAK 1 <-> SPAK 2", "swap"),
+        ("KONFIGURERA SPAK 1", "stick0"),
+        ("KONFIGURERA SPAK 2", "stick1"),
+        ("ÅTERSTÄLL STANDARD (K1-K6)", "reset"),
+        ("TILLBAKA", "back"),
+    ]
+    selected_idx = 0
+    status_msg = ""
+    status_until = 0
+
+    while True:
+        clock.tick(60)
+        now_ms = pygame.time.get_ticks()
+        for event in get_events():
+            if is_service_exit(event):
+                return "QUIT"
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_m:
+                    toggle_music_hotkey()
+                elif event.key == pygame.K_ESCAPE:
+                    sfx.play("click")
+                    return "BACK"
+                elif controls.is_up(event):
+                    selected_idx = (selected_idx - 1) % len(rows)
+                    sfx.play("click")
+                elif controls.is_down(event):
+                    selected_idx = (selected_idx + 1) % len(rows)
+                    sfx.play("click")
+                else:
+                    _, kind = rows[selected_idx]
+                    if kind == "swap" and (controls.is_left(event) or controls.is_right(event) or controls.is_action(event)):
+                        arcade_joys.swap_sticks()
+                        status_msg = "SPAK 1 OCH SPAK 2 BYTTE PLATS!"
+                        status_until = now_ms + 2000
+                        sfx.play("click")
+                    elif controls.is_action(event):
+                        if kind == "identify":
+                            iid1 = _capture_stick(1)
+                            if iid1 == "QUIT":
+                                return "QUIT"
+                            if iid1 is not None:
+                                arcade_joys.assign_stick(0, iid1)
+                                iid2 = _capture_stick(2)
+                                if iid2 == "QUIT":
+                                    return "QUIT"
+                                if iid2 is not None and iid2 != iid1:
+                                    arcade_joys.assign_stick(1, iid2)
+                                status_msg = "SPAK 1 & 2 TILLDELADE!"
+                                status_until = now_ms + 2400
+                        elif kind in ("stick0", "stick1"):
+                            sfx.play("click")
+                            if _run_arcade_stick_submenu(0 if kind == "stick0" else 1) == "QUIT":
+                                return "QUIT"
+                        elif kind == "reset":
+                            arcade_joys.reset_defaults()
+                            status_msg = "STANDARD K1-K8 ÅTERSTÄLLD!"
+                            status_until = now_ms + 2200
+                            sfx.play("click")
+                        elif kind == "back":
+                            sfx.play("click")
+                            return "BACK"
+
+        screen.fill(BLACK)
+        draw_deco_frame(screen, pygame.Rect(22, 22, WIDTH - 44, HEIGHT - 44))
+        hdr = render_deco_text("ARKADKONTROLLER • DRAGONRISE", sub_font, WHITE, letter_spacing=3)
+        screen.blit(hdr, (WIDTH // 2 - hdr.get_width() // 2, 42))
+
+        n_cnt = len(arcade_joys.joys)
+        det_s = hud_font.render(f"ANSLUTNA SPAKAR: {n_cnt}   |   SPAK 1: {arcade_joys.get_slot_name(0)[:22]}   |   SPAK 2: {arcade_joys.get_slot_name(1)[:22]}", True, SILVER)
+        if det_s.get_width() > WIDTH - 96:
+            det_s = pygame.transform.smoothscale(det_s, (WIDTH - 96, det_s.get_height()))
+        screen.blit(det_s, (WIDTH // 2 - det_s.get_width() // 2, 82))
+
+        panel = pygame.Rect(86, 112, WIDTH - 172, 336)
+        pygame.draw.rect(screen, (18, 18, 22), panel)
+        pygame.draw.rect(screen, SILVER, panel, 1)
+
+        for idx, (label, kind) in enumerate(rows):
+            ry = panel.top + 14 + idx * 52
+            r_rect = pygame.Rect(panel.left + 16, ry, panel.width - 32, 42)
+            is_sel = (idx == selected_idx)
+            pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
+            pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
+            col = WHITE if is_sel else SILVER
+            by = ry + (42 - hud_font.get_height()) // 2
+            blit_aligned_text(screen, hud_font, label, col, r_rect.left + 16, by)
+
+            if kind == "identify":
+                val = "[ STARTA GUIDE ]"
+            elif kind == "swap":
+                val = "< BYTT >" if arcade_joys.config.get("swap_sticks") else "< NORMAL >"
+            elif kind in ("stick0", "stick1"):
+                s_i = 0 if kind == "stick0" else 1
+                sc = arcade_joys.config["sticks"][s_i]
+                val = f"K1-K6: {fmt_arcade_btn(sc.get('shoot'))}/{fmt_arcade_btn(sc.get('back'))}/{fmt_arcade_btn(sc.get('music'))}  [ ÖPPNA ]"
+            elif kind == "reset":
+                val = "[ ÅTERSTÄLL ]"
+            else:
+                val = "[ INSTÄLLNINGAR ]"
+            blit_aligned_text(screen, hud_font, val, col, r_rect.right - 16, by, right_align=True)
+
+        _draw_live_tester(slot_filter=None)
+
+        if status_msg and now_ms < status_until:
+            st = hud_font.render(status_msg, True, WHITE)
+            screen.blit(st, (WIDTH // 2 - st.get_width() // 2, 560))
+        else:
+            foot = hud_font.render("I SPEL: K7 (P2 GÅ MED)  •  K6/K8 (MUSIK)  •  K7+K8 (MENY)  •  ESC: TILLBAKA", True, MID_GRAY)
+            screen.blit(foot, (WIDTH // 2 - foot.get_width() // 2, 560))
 
         draw_film_grain(screen)
         present_frame()
@@ -2423,7 +3203,7 @@ def show_secret_society_menu():
     while True:
         clock.tick(60)
         now_ms = pygame.time.get_ticks()
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
@@ -2467,7 +3247,7 @@ def show_secret_society_menu():
                                 confirm_reset = True
                                 sfx.play("click")
                             else:
-                                save_highscores(DEFAULT_SCORES)
+                                reset_all_highscores()
                                 sfx.play("boom")
                                 confirm_reset = False
                                 status_msg = "ORDNINGEN I FINSPÅNG ÄR ÅTERSTÄLLD!"
@@ -2547,7 +3327,7 @@ def show_secret_knock_modal():
     while True:
         clock.tick(60)
         now_ms = pygame.time.get_ticks()
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if result_state is not None:
@@ -2632,6 +3412,8 @@ def show_secret_knock_modal():
 
 def show_settings_screen():
     global game_settings
+    if args.arcade:
+        arcade_joys.refresh()
     pygame.event.clear(pygame.KEYDOWN)
     rows = [
         ("MUSIK", "step_music"),
@@ -2639,12 +3421,21 @@ def show_settings_screen():
         ("FILMKORN", "toggle_grain"),
         ("SKALNING", "step_scale"),
         ("VISA KONTROLLER", "controls"),
+    ]
+    if args.arcade:
+        rows.append(("ARKADKONTROLLER", "arcade_controls"))
+    rows.extend([
         ("DET SLUTNA SÄLLSKAPET", "secret_society"),
         ("TILLBAKA", "back"),
-    ]
+    ])
     selected_idx = 0
     status_banner = ""
     status_until = 0
+
+    def is_row_enabled(kind):
+        if kind == "arcade_controls":
+            return bool(arcade_joys.joys)
+        return True
 
     def step_setting(kind, direction):
         if kind == "step_music":
@@ -2670,7 +3461,7 @@ def show_settings_screen():
     while True:
         clock.tick(60)
         now_ms = pygame.time.get_ticks()
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
@@ -2680,10 +3471,16 @@ def show_settings_screen():
                     sfx.play("click")
                     return "MENU"
                 elif controls.is_up(event):
-                    selected_idx = (selected_idx - 1) % len(rows)
+                    for _ in range(len(rows)):
+                        selected_idx = (selected_idx - 1) % len(rows)
+                        if is_row_enabled(rows[selected_idx][1]):
+                            break
                     sfx.play("click")
                 elif controls.is_down(event):
-                    selected_idx = (selected_idx + 1) % len(rows)
+                    for _ in range(len(rows)):
+                        selected_idx = (selected_idx + 1) % len(rows)
+                        if is_row_enabled(rows[selected_idx][1]):
+                            break
                     sfx.play("click")
                 else:
                     _, kind = rows[selected_idx]
@@ -2697,6 +3494,10 @@ def show_settings_screen():
                         elif kind == "controls":
                             sfx.play("click")
                             if show_controls_screen() == "QUIT":
+                                return "QUIT"
+                        elif kind == "arcade_controls" and is_row_enabled(kind):
+                            sfx.play("click")
+                            if show_arcade_setup_screen() == "QUIT":
                                 return "QUIT"
                         elif kind == "secret_society":
                             sfx.play("click")
@@ -2718,19 +3519,31 @@ def show_settings_screen():
             res_s = hud_font.render(f"AKTIV SKÄRM: {dw}x{dh}", True, MID_GRAY)
             screen.blit(res_s, (WIDTH // 2 - res_s.get_width() // 2, 92))
 
-        panel = pygame.Rect(110, 118, WIDTH - 220, 392)
+        panel = pygame.Rect(110, 118, WIDTH - 220, 24 + len(rows) * 46)
         pygame.draw.rect(screen, (18, 18, 22), panel)
         pygame.draw.rect(screen, SILVER, panel, 1)
 
-        for idx, (label, kind) in enumerate(rows):
-            ry = panel.top + 14 + idx * 52
-            r_rect = pygame.Rect(panel.left + 20, ry, panel.width - 40, 42)
-            is_sel = (idx == selected_idx)
-            pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
-            pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
+        if not is_row_enabled(rows[selected_idx][1]):
+            for i_r in range(len(rows)):
+                cand = (selected_idx + i_r) % len(rows)
+                if is_row_enabled(rows[cand][1]):
+                    selected_idx = cand
+                    break
 
-            col = WHITE if is_sel else SILVER
-            base_y = ry + (42 - hud_font.get_height()) // 2
+        for idx, (label, kind) in enumerate(rows):
+            ry = panel.top + 12 + idx * 46
+            r_rect = pygame.Rect(panel.left + 20, ry, panel.width - 40, 38)
+            enabled = is_row_enabled(kind)
+            is_sel = enabled and (idx == selected_idx)
+            if not enabled:
+                pygame.draw.rect(screen, (16, 16, 20), r_rect)
+                pygame.draw.rect(screen, (48, 48, 56), r_rect, 1)
+                col = (74, 74, 82)
+            else:
+                pygame.draw.rect(screen, DARK_GRAY if is_sel else (24, 24, 28), r_rect)
+                pygame.draw.rect(screen, WHITE if is_sel else MID_GRAY, r_rect, 2 if is_sel else 1)
+                col = WHITE if is_sel else SILVER
+            base_y = ry + (38 - hud_font.get_height()) // 2
             blit_aligned_text(screen, hud_font, label, col, r_rect.left + 18, base_y)
 
             val_str = ""
@@ -2744,6 +3557,8 @@ def show_settings_screen():
                 val_str = f"< {game_settings.get('scale_mode', 'ANPASSA')} >"
             elif kind == "controls":
                 val_str = "[ ÖPPNA ]"
+            elif kind == "arcade_controls":
+                val_str = "[ KONFIG ]" if enabled else "[ EJ ANSLUTEN ]"
             elif kind == "secret_society":
                 val_str = "[ KNACKA ]"
             elif kind == "back":
@@ -2893,7 +3708,7 @@ def show_attract_screen():
         now_ms = pygame.time.get_ticks()
         if (now_ms - started_ms) >= ATTRACT_DURATION_MS:
             return "SPLASH"
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
@@ -2944,16 +3759,19 @@ def show_attract_screen():
 
 # --- HUVUDMENY (SPLASH SCREEN) ---
 def show_splash_screen():
-    highscores = load_highscores()
+    solo_scores = load_highscores("solo")
+    coop_scores = load_highscores("coop")
     menu_options = [
         ("STARTA SPEL", "HOST", True),
-        ("GÅ MED I SPEL", "LOBBY", False),
+        ("GÅ MED I SPEL", "LOBBY", not args.arcade),
         ("INSTÄLLNINGAR", "SETTINGS", True),
     ]
     selected_option = 0
     blink_timer = 0
     splash_started_ms = pygame.time.get_ticks()
     last_input_ms = splash_started_ms
+    board_epoch_ms = splash_started_ms
+    board_mode_offset = 0
     bond_tagline = get_current_marquee_tagline()
 
     while True:
@@ -2964,18 +3782,27 @@ def show_splash_screen():
             att = show_attract_screen()
             if att == "QUIT":
                 return "QUIT"
+            solo_scores = load_highscores("solo")
+            coop_scores = load_highscores("coop")
             splash_started_ms = pygame.time.get_ticks()
             last_input_ms = splash_started_ms
+            board_epoch_ms = splash_started_ms
             pygame.event.clear(pygame.KEYDOWN)
             continue
 
-        for event in pygame.event.get():
+        hs_idx = (board_mode_offset + ((now_ms - board_epoch_ms) // 5000)) % 2
+
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if event.type == pygame.KEYDOWN:
                 last_input_ms = now_ms
                 if event.key == pygame.K_m:
                     toggle_music_hotkey()
+                elif controls.is_left(event) or controls.is_right(event):
+                    board_mode_offset = (hs_idx + 1) % 2
+                    board_epoch_ms = now_ms
+                    sfx.play("click")
                 elif controls.is_up(event):
                     for _ in range(len(menu_options)):
                         selected_option = (selected_option - 1) % len(menu_options)
@@ -3016,26 +3843,37 @@ def show_splash_screen():
         screen.blit(pygame.transform.scale(PLAYER_SPRITES[0], (64, 64)), (86, 44))
         screen.blit(pygame.transform.scale(SPRITE_ENEMY, (64, 64)), (WIDTH - 150, 44))
 
-        # Topp 5 Tavla
+        # Topp 5 Tavla (rullar mellan SOLO 1P och CO-OP 2P var 5:e sekund)
         board_rect = pygame.Rect(WIDTH // 2 - 210, 168, 420, 205)
         board_surf = pygame.Surface(board_rect.size, pygame.SRCALPHA)
         board_surf.fill((16, 16, 20, 175))
         screen.blit(board_surf, board_rect.topleft)
         pygame.draw.rect(screen, SILVER, board_rect, 1)
 
-        header = render_deco_text("MEST FRUKTADE I STAN", hud_font, WHITE, letter_spacing=3)
+        hs_idx = (board_mode_offset + ((now_ms - board_epoch_ms) // 5000)) % 2
+        active_scores = coop_scores if hs_idx == 1 else solo_scores
+        board_title = "MEST FRUKTADE • CO-OP" if hs_idx == 1 else "MEST FRUKTADE • SOLO"
+        header = render_deco_text(board_title, hud_font, WHITE, letter_spacing=2)
         screen.blit(header, (WIDTH // 2 - header.get_width() // 2, 180))
+        for dot_i in (0, 1):
+            dx_c = board_rect.right - 28 + dot_i * 12
+            dy_c = 188
+            pts = [(dx_c, dy_c - 4), (dx_c + 4, dy_c), (dx_c, dy_c + 4), (dx_c - 4, dy_c)]
+            if dot_i == hs_idx:
+                pygame.draw.polygon(screen, WHITE, pts)
+            else:
+                pygame.draw.polygon(screen, MID_GRAY, pts, 1)
         pygame.draw.line(screen, MID_GRAY, (board_rect.left + 30, 206), (board_rect.right - 30, 206), 1)
 
-        for idx, entry in enumerate(highscores[:5]):
+        for idx, entry in enumerate(active_scores[:5]):
             y_pos = 218 + idx * 29
             rank_str = f"{idx + 1}.  {entry['name']}"
             val_str = f"{format_hs_level(entry)}   ${entry['score']}"
             color = WHITE if idx == 0 else SILVER
             r_surf = hud_font.render(rank_str, True, color)
             v_surf = hud_font.render(val_str, True, color)
-            screen.blit(r_surf, (board_rect.left + 45, y_pos))
-            screen.blit(v_surf, (board_rect.right - v_surf.get_width() - 45, y_pos))
+            screen.blit(r_surf, (board_rect.left + 32, y_pos))
+            screen.blit(v_surf, (board_rect.right - v_surf.get_width() - 32, y_pos))
 
         # Menyval: STARTA SPEL / GÅ MED I SPEL (gråad i arkadläge) / INSTÄLLNINGAR
         for idx, (opt, _, enabled) in enumerate(menu_options):
@@ -3061,7 +3899,9 @@ def show_splash_screen():
             opt_surf = render_deco_text(label_text, sub_font, txt_col, letter_spacing=3)
             screen.blit(opt_surf, (WIDTH // 2 - opt_surf.get_width() // 2, oy + 8))
 
-        ctrl_text = f"UPP/NER: VÄLJ   |   {controls.action_label}: BEKRÄFTA   |   ARKADLÄGE"
+        ctrl_text = f"UPP/NER: VÄLJ   |   {controls.action_label}: BEKRÄFTA"
+        if args.arcade:
+            ctrl_text += "   |   ARKADLÄGE"
         if controls.custom_label:
             ctrl_text += f"   |   {controls.custom_label}"
         ctrl = hud_font.render(ctrl_text, True, MID_GRAY)
@@ -3071,7 +3911,7 @@ def show_splash_screen():
         present_frame()
 
 # --- INMATNING AV 3 INITIALER ---
-def enter_initials_screen(score, level):
+def enter_initials_screen(score, level, player_label=None, prev_initials=None, stick_slot=None):
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ"
     indices = [0, 0, 0]
     cursor = 0
@@ -3080,7 +3920,7 @@ def enter_initials_screen(score, level):
 
     while True:
         clock.tick(60)
-        for event in pygame.event.get():
+        for event in get_events(menu_slot=stick_slot):
             if is_service_exit(event):
                 return None
             if event.type == pygame.KEYDOWN:
@@ -3101,8 +3941,12 @@ def enter_initials_screen(score, level):
                     sfx.play("click")
                 elif controls.is_action(event):
                     if (time.time() - opened_at) >= 0.35:
-                        sfx.play("key")
-                        return "".join(alphabet[i] for i in indices)
+                        if cursor < 2:
+                            cursor += 1
+                            sfx.play("click")
+                        else:
+                            sfx.play("key")
+                            return "".join(alphabet[i] for i in indices)
                 elif not (event.mod & pygame.KMOD_CTRL):
                     ch = getattr(event, "unicode", "").upper()
                     if len(ch) == 1 and ch in alphabet:
@@ -3113,16 +3957,68 @@ def enter_initials_screen(score, level):
         screen.fill(BLACK)
         draw_deco_frame(screen, pygame.Rect(40, 40, WIDTH - 80, HEIGHT - 80))
 
-        t1 = render_deco_text("NYTT REKORD I FINSPÅNG!", sub_font, WHITE, letter_spacing=4)
-        t2 = hud_font.render(f"SLUTGILTIGT BYTE: ${score}  (KVARTER {level} - {get_level_name(level)})", True, SILVER)
-        t3 = hud_font.render("SIGNERA DITT NAMN MED 3 INITIALER", True, MID_GRAY)
-        screen.blit(t1, (WIDTH // 2 - t1.get_width() // 2, 110))
-        screen.blit(t2, (WIDTH // 2 - t2.get_width() // 2, 160))
-        screen.blit(t3, (WIDTH // 2 - t3.get_width() // 2, 200))
+        if player_label:
+            slot_idx = 1 if stick_slot == 1 else 0
+            p_code = f"P{slot_idx + 1}"
+            cur_str = "".join(alphabet[i] for i in indices)
+
+            top_hdr = render_deco_text("NYTT CO-OP REKORD!", hud_font, SILVER, letter_spacing=3)
+            screen.blit(top_hdr, (WIDTH // 2 - top_hdr.get_width() // 2, 72))
+
+            lbl_s = render_deco_text(f"{p_code}  •  {player_label}", banner_font, BLACK, letter_spacing=3)
+            plaque_w = max(360, lbl_s.get_width() + 92)
+            plaque_h = 52
+            plaque_rect = pygame.Rect(WIDTH // 2 - plaque_w // 2, 100, plaque_w, plaque_h)
+            pygame.draw.rect(screen, WHITE, plaque_rect.inflate(8, 8), 1)
+            pygame.draw.rect(screen, WHITE, plaque_rect)
+
+            spr_box = pygame.Rect(plaque_rect.left + 8, plaque_rect.top + 6, 40, 40)
+            pygame.draw.rect(screen, BLACK, spr_box)
+            pygame.draw.rect(screen, DARK_GRAY, spr_box, 1)
+            spr_img = pygame.transform.scale(PLAYER_SPRITES[slot_idx], (34, 34))
+            screen.blit(spr_img, (spr_box.centerx - 17, spr_box.centery - 17))
+
+            text_cx = (spr_box.right + plaque_rect.right - 8) // 2
+            screen.blit(lbl_s, (text_cx - lbl_s.get_width() // 2, plaque_rect.centery - lbl_s.get_height() // 2))
+
+            t2 = hud_font.render(f"LAGETS BYTE: ${score}  (KVARTER {level} - {get_level_name(level)})", True, SILVER)
+            screen.blit(t2, (WIDTH // 2 - t2.get_width() // 2, 166))
+
+            p1_active = (slot_idx == 0)
+            p1_txt_str = f"P1: {cur_str}" if p1_active else f"P1: {prev_initials or '---'}"
+            p2_txt_str = f"P2: {cur_str}" if not p1_active else "P2: VÄNTAR"
+            p1_s = hud_font.render(p1_txt_str, True, WHITE if p1_active else SILVER)
+            p2_s = hud_font.render(p2_txt_str, True, WHITE if not p1_active else MID_GRAY)
+            slash_s = hud_font.render("/", True, MID_GRAY)
+
+            chip_h = 30
+            p1_w = max(124, p1_s.get_width() + 24)
+            p2_w = max(124, p2_s.get_width() + 24)
+            slash_w = 24
+            strip_w = p1_w + slash_w + p2_w
+            strip_x = WIDTH // 2 - strip_w // 2
+            strip_y = 196
+
+            p1_rect = pygame.Rect(strip_x, strip_y, p1_w, chip_h)
+            p2_rect = pygame.Rect(strip_x + p1_w + slash_w, strip_y, p2_w, chip_h)
+            pygame.draw.rect(screen, (22, 22, 26), p1_rect)
+            pygame.draw.rect(screen, WHITE if p1_active else SILVER, p1_rect, 2 if p1_active else 1)
+            pygame.draw.rect(screen, (22, 22, 26), p2_rect)
+            pygame.draw.rect(screen, WHITE if not p1_active else MID_GRAY, p2_rect, 2 if not p1_active else 1)
+            screen.blit(p1_s, (p1_rect.centerx - p1_s.get_width() // 2, p1_rect.centery - p1_s.get_height() // 2))
+            screen.blit(slash_s, (p1_rect.right + slash_w // 2 - slash_s.get_width() // 2, strip_y + chip_h // 2 - slash_s.get_height() // 2))
+            screen.blit(p2_s, (p2_rect.centerx - p2_s.get_width() // 2, p2_rect.centery - p2_s.get_height() // 2))
+        else:
+            t1 = render_deco_text("NYTT REKORD I FINSPÅNG!", sub_font, WHITE, letter_spacing=4)
+            t2 = hud_font.render(f"SLUTGILTIGT BYTE: ${score}  (KVARTER {level} - {get_level_name(level)})", True, SILVER)
+            t3 = hud_font.render("SIGNERA DITT NAMN MED 3 INITIALER", True, MID_GRAY)
+            screen.blit(t1, (WIDTH // 2 - t1.get_width() // 2, 110))
+            screen.blit(t2, (WIDTH // 2 - t2.get_width() // 2, 160))
+            screen.blit(t3, (WIDTH // 2 - t3.get_width() // 2, 200))
 
         box_w, box_h, gap = 75, 95, 30
         start_x = WIDTH // 2 - (box_w * 3 + gap * 2) // 2
-        box_y = 270
+        box_y = 274
 
         for i in range(3):
             bx = start_x + i * (box_w + gap)
@@ -3139,12 +4035,22 @@ def enter_initials_screen(score, level):
             char_surf = letter_font.render(alphabet[indices[i]], True, WHITE if is_active else SILVER)
             screen.blit(char_surf, (bx + box_w // 2 - char_surf.get_width() // 2, box_y + box_h // 2 - char_surf.get_height() // 2))
 
+        act_lbl = controls.action_label if controls.custom_label else "ENTER"
+        cue_str = f"{act_lbl}: SPARA INITIALER" if cursor == 2 else f"{act_lbl}: NÄSTA FÄLT ►"
+        cue_s = hud_font.render(cue_str, True, WHITE if cursor == 2 else SILVER)
+        cue_w = max(230, cue_s.get_width() + 36)
+        cue_rect = pygame.Rect(WIDTH // 2 - cue_w // 2, 414, cue_w, 32)
+        pygame.draw.rect(screen, DARK_GRAY if cursor == 2 else (22, 22, 26), cue_rect)
+        pygame.draw.rect(screen, WHITE if cursor == 2 else SILVER, cue_rect, 2 if cursor == 2 else 1)
+        screen.blit(cue_s, (cue_rect.centerx - cue_s.get_width() // 2, cue_rect.centery - cue_s.get_height() // 2))
+
+        step_word = "SPARA" if cursor == 2 else "NÄSTA"
         if controls.custom_label:
-            instr_txt = f"UPP/NER/VÄNSTER/HÖGER: VÄLJ BOKSTAV   |   {controls.action_label}: SPARA"
+            instr_txt = f"UPP/NER: BOKSTAV  •  VÄNSTER/HÖGER: BYT FÄLT  •  {controls.action_label}: {step_word}"
         else:
-            instr_txt = "A-Z / PILAR: VÄLJ BOKSTAV   |   ENTER: SPARA"
+            instr_txt = f"A-Ö / PILAR: BOKSTAV & FÄLT  •  ENTER: {step_word}"
         instr = hud_font.render(instr_txt, True, SILVER)
-        screen.blit(instr, (WIDTH // 2 - instr.get_width() // 2, 450))
+        screen.blit(instr, (WIDTH // 2 - instr.get_width() // 2, 470))
         draw_film_grain(screen)
         present_frame()
 
@@ -3191,7 +4097,7 @@ def show_silent_intertitle(lines, subtitle=None):
         if elapsed >= 6.0:
             return "CONTINUE"
 
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if unlocked and controls.is_action(event):
@@ -3228,7 +4134,7 @@ def show_silent_intertitle(lines, subtitle=None):
         present_frame()
 
 
-def show_death_overlay(frozen_frame, score, level):
+def show_death_overlay(frozen_frame, score, level, is_coop=False):
     sfx.set_music_volume(0.16)
     sfx.play("scream")
     min_wait = min(4.0, max(1.0, sfx.get_duration("scream") + 0.08))
@@ -3251,7 +4157,8 @@ def show_death_overlay(frozen_frame, score, level):
             break
     backdrop.blit(msg_surf, (WIDTH // 2 - msg_surf.get_width() // 2, box_rect.top + 52))
 
-    sub_text = f"KVARTER {level}: {get_level_name(level)}   •   DITT BYTE: ${score}"
+    byte_lbl = "LAGETS BYTE" if is_coop else "DITT BYTE"
+    sub_text = f"KVARTER {level}: {get_level_name(level)}   •   {byte_lbl}: ${score}"
     sub_surf = sub_font.render(sub_text, True, SILVER)
     if sub_surf.get_width() > box_rect.width - 40:
         sub_surf = hud_font.render(sub_text, True, SILVER)
@@ -3269,7 +4176,7 @@ def show_death_overlay(frozen_frame, score, level):
             unlocked = True
             pygame.event.clear(pygame.KEYDOWN)
 
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if unlocked and controls.is_action(event):
@@ -3283,22 +4190,33 @@ def show_death_overlay(frozen_frame, score, level):
         present_frame()
 
 # --- SLUTSKÄRM ---
-def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_sfx=True, round_num=1):
+def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_sfx=True, round_num=1, is_coop=False):
     sfx.set_music_volume(0.16)
     if play_death_sfx:
         sfx.play("scream" if title_msg == "SLUT PÅ TUREN" else "game_over")
-    scores = load_highscores()
+    hs_mode = "coop" if is_coop else "solo"
+    scores = load_highscores(hs_mode)
     is_new_record = qualifies_for_highscore(score, scores)
+    new_entry = None
 
     if is_new_record:
-        initials = enter_initials_screen(score, level)
-        if initials is None:
-            return "QUIT"
+        if is_coop:
+            init1 = enter_initials_screen(score, level, player_label="SPELARE 1", stick_slot=0)
+            if init1 is None:
+                return "QUIT"
+            init2 = enter_initials_screen(score, level, player_label="SPELARE 2", prev_initials=init1, stick_slot=1)
+            if init2 is None:
+                return "QUIT"
+            initials = f"{init1} / {init2}"
+        else:
+            initials = enter_initials_screen(score, level)
+            if initials is None:
+                return "QUIT"
         new_entry = {"name": initials, "score": score, "level": level}
         if int(round_num) >= 2:
             new_entry["round"] = int(round_num)
         scores.append(new_entry)
-        scores = save_highscores(scores)
+        scores = save_highscores(scores, mode=hs_mode)
 
     blink_timer = 0
     pygame.event.clear(pygame.KEYDOWN)
@@ -3306,7 +4224,7 @@ def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_s
     while True:
         clock.tick(60)
         blink_timer += 1
-        for event in pygame.event.get():
+        for event in get_events():
             if is_service_exit(event):
                 return "QUIT"
             if controls.is_action(event):
@@ -3320,7 +4238,8 @@ def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_s
 
         msg = render_deco_text(title_msg, banner_font, WHITE, letter_spacing=5)
         rnd_lbl = f"R{int(round_num)} " if int(round_num) >= 2 else ""
-        sub_text = f"DITT BYTE: ${score}  ({rnd_lbl}KVARTER {level} - {get_level_name(level)})"
+        byte_lbl = "LAGETS BYTE" if is_coop else "DITT BYTE"
+        sub_text = f"{byte_lbl}: ${score}  ({rnd_lbl}KVARTER {level} - {get_level_name(level)})"
         sub_score = sub_font.render(sub_text, True, SILVER)
         if sub_score.get_width() > WIDTH - 160:
             sub_score = hud_font.render(sub_text, True, SILVER)
@@ -3331,7 +4250,8 @@ def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_s
         pygame.draw.rect(screen, (18, 18, 22), board_rect)
         pygame.draw.rect(screen, MID_GRAY, board_rect, 1)
 
-        header = render_deco_text("TOPP 5 - FINSPÅNG 1925", hud_font, WHITE, letter_spacing=3)
+        hs_hdr = "TOPP 5 • CO-OP" if is_coop else "TOPP 5 • SOLO"
+        header = render_deco_text(hs_hdr, hud_font, WHITE, letter_spacing=3)
         screen.blit(header, (WIDTH // 2 - header.get_width() // 2, 210))
         pygame.draw.line(screen, MID_GRAY, (board_rect.left + 30, 238), (board_rect.right - 30, 238), 1)
 
@@ -3339,10 +4259,10 @@ def show_game_over_screen(score, level, title_msg="SLUT PÅ TUREN", play_death_s
             y_pos = 252 + idx * 32
             rank_str = f"{idx + 1}.  {entry['name']}"
             val_str = f"{format_hs_level(entry)}   ${entry['score']}"
-            color = WHITE if (entry["score"] == score and is_new_record) else SILVER
-            screen.blit(hud_font.render(rank_str, True, color), (board_rect.left + 45, y_pos))
+            color = WHITE if (is_new_record and entry is new_entry) else SILVER
+            screen.blit(hud_font.render(rank_str, True, color), (board_rect.left + 32, y_pos))
             v_surf = hud_font.render(val_str, True, color)
-            screen.blit(v_surf, (board_rect.right - v_surf.get_width() - 45, y_pos))
+            screen.blit(v_surf, (board_rect.right - v_surf.get_width() - 32, y_pos))
 
         if (blink_timer // 30) % 2 == 0:
             prompt = render_deco_text(f"TRYCK {controls.action_label} FÖR MENYN", sub_font, WHITE, letter_spacing=3)
@@ -3812,7 +4732,8 @@ class Player:
         # Rita spelarnummer (P1-P4) ovanför hatten i Co-op
         if show_tag:
             tag = PLAYER_TAGS[idx][0 if is_local else 1]
-            surface.blit(tag, (self.rect.centerx - tag.get_width() // 2, self.rect.top - 22))
+            ty = max(OFFSET_Y + 2, self.rect.top - tag.get_height() - 2)
+            surface.blit(tag, (self.rect.centerx - tag.get_width() // 2, ty))
 
 class Bullet:
     def __init__(self, x, y, direction, owner_id):
@@ -4203,7 +5124,7 @@ class Boss(Enemy):
         (0.10, 6, 14),
     )
 
-    def __init__(self, x, y, eff_diff=1.0):
+    def __init__(self, x, y, eff_diff=1.0, coop=False):
         super().__init__(x, y, speed_bonus=0, hp=int(round(90 * eff_diff)))
         self.rect = pygame.Rect(x - 5, y - 5, 48, 48)
         self.fx = float(self.rect.x)
@@ -4216,6 +5137,15 @@ class Boss(Enemy):
         self.triggered_waves = set()
         self.speech_text = random.choice(BOSS_TAUNTS)
         self.speech_timer = 195.0
+        self.coop_scaled = False
+        if coop:
+            self.apply_coop_scale()
+
+    def apply_coop_scale(self):
+        if not self.coop_scaled:
+            self.coop_scaled = True
+            self.max_hp = int(round(self.max_hp * 1.5))
+            self.hp = int(round(self.hp * 1.5))
 
     def update_boss(self, players_dict, walls, molotovs, dt_scale=1.0):
         if self.hit_flash > 0:
@@ -4305,11 +5235,14 @@ class Generator:
         self.spawn_delay = max(105, 225 - (level * 15))
         self.spawn_timer = random.randint(45, self.spawn_delay)
 
-    def update(self, enemies, eff_diff=1.0):
+    def update(self, enemies, eff_diff=1.0, player_count=1):
         self.spawn_timer -= 1
         if self.spawn_timer <= 0:
-            self.spawn_timer = max(55, int(self.spawn_delay / max(0.75, eff_diff)))
-            if len(enemies) < 32:
+            coop_mult = 1.4 if player_count >= 2 else 1.0
+            min_delay = 40 if player_count >= 2 else 55
+            cap = 44 if player_count >= 2 else 32
+            self.spawn_timer = max(min_delay, int(self.spawn_delay / max(0.75, eff_diff * coop_mult)))
+            if len(enemies) < cap:
                 enemies.append(Enemy(self.rect.x, self.rect.y, speed_bonus=(self.level - 1) * 0.10 + (eff_diff - 1.0) * 0.25))
 
     def draw(self, surface):
@@ -5679,7 +6612,23 @@ def play_game(net: LanSessionManager, start_boss=False):
     players = {
         net.client_id: Player(net.client_id, net.player_name, spawn_pos[0], spawn_pos[1], slot=0, health=start_hp)
     }
+    was_coop = False
+    p2_has_joined_run = False
+    saved_local_scores = {}
+    fallen_local_ids = set()
+    local_ids = (net.client_id, "local_p2")
     peer_inputs = {}  # {client_id: {"dx": int, "dy": int, "shoot": bool}}
+
+    def revive_fallen_local_players():
+        if not fallen_local_ids:
+            return
+        revive_hp = max(100.0, start_hp * 0.5)
+        for f_cid in list(fallen_local_ids):
+            slot_i = 0 if f_cid == net.client_id else 1
+            name_i = net.player_name if f_cid == net.client_id else "SPELARE 2"
+            rp = Player(f_cid, name_i, spawn_pos[0], spawn_pos[1], slot=slot_i, health=revive_hp, score=saved_local_scores.get(f_cid, 0))
+            players[f_cid] = rp
+        fallen_local_ids.clear()
     pending_sfx = []  # Ljudeffekter att skicka till klienter
     pending_fx = []   # Träffgnistor att skicka till klienter
 
@@ -5697,6 +6646,7 @@ def play_game(net: LanSessionManager, start_boss=False):
     combo_count = 0
     combo_timer = 0.0
     floating_texts = []
+    prev_arc_mode = [False, False]
 
     def trigger_shake(frames, mag=3.0):
         nonlocal shake_timer, shake_mag
@@ -5715,10 +6665,15 @@ def play_game(net: LanSessionManager, start_boss=False):
         pulse_timer += 1
         now = time.time()
 
+        hotplug_ev = tuple(
+            ev_t for ev_t in (getattr(pygame, "JOYDEVICEADDED", None), getattr(pygame, "JOYDEVICEREMOVED", None)) if ev_t is not None
+        )
         for event in pygame.event.get():
             if is_service_exit(event):
                 net.close()
                 return "QUIT"
+            if hotplug_ev and event.type in hotplug_ev:
+                arcade_joys.refresh()
             if event.type == pygame.KEYDOWN and event.key == pygame.K_m:
                 toggle_music_hotkey()
 
@@ -5726,6 +6681,34 @@ def play_game(net: LanSessionManager, start_boss=False):
         mods = pygame.key.get_mods()
         ctrl_held = bool(mods & pygame.KMOD_CTRL)
         dx, dy, want_shoot = controls.get_gameplay_input(keys, ctrl_held)
+
+        # Framsidans mode-knappar (K7 & K8) + musikknapp + lokal Spelare 2 drop-in
+        for s_i in (0, 1):
+            _, _, _, s_start, s_mode, s_music = arcade_joys.get_stick_input(s_i)
+            if s_start and s_mode:
+                net.close()
+                return "MENU"
+            if (s_mode or s_music) and not prev_arc_mode[s_i] and not s_start:
+                toggle_music_hotkey()
+            prev_arc_mode[s_i] = (s_mode or s_music)
+
+        if net.is_host and arcade_joys.get_joy(1) is not None:
+            j2_dx, j2_dy, j2_shoot, j2_start, _, _ = arcade_joys.get_stick_input(1)
+            if "local_p2" not in players and not p2_has_joined_run and (j2_start or j2_shoot) and len(players) < MAX_PLAYERS:
+                used_slots = {p.slot for p in players.values()}
+                free_slot = next((s for s in range(MAX_PLAYERS) if s not in used_slots), len(players))
+                p2 = Player("local_p2", "SPELARE 2", spawn_pos[0], spawn_pos[1], slot=free_slot, health=start_hp)
+                p2.reset_position(spawn_pos[0], spawn_pos[1])
+                players["local_p2"] = p2
+                was_coop = True
+                p2_has_joined_run = True
+                if boss is not None:
+                    boss.apply_coop_scale()
+                sfx.play("key")
+                pending_sfx.append("key")
+                trigger_banner("SPELARE 2 ANSLÖT!", 75)
+            if "local_p2" in players:
+                peer_inputs["local_p2"] = {"dx": j2_dx, "dy": j2_dy, "shoot": j2_shoot}
 
         # =====================================================================
         # LÄGE A: JAG ÄR HOST (AUKTORITATIV SIMULERING + BEACONS)
@@ -5757,6 +6740,9 @@ def play_game(net: LanSessionManager, start_boss=False):
                             new_p = Player(cid, pname, spawn_pos[0], spawn_pos[1], slot=free_slot)
                             new_p.reset_position(spawn_pos[0], spawn_pos[1])
                             players[cid] = new_p
+                            was_coop = True
+                            if boss is not None:
+                                boss.apply_coop_scale()
                             sfx.play("key")
                             pending_sfx.append("key")
                             trigger_banner(f"{pname} ANSLÖT!", 75)
@@ -6003,7 +6989,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                     floating_texts.remove(ft)
             cur_diff = eff_diff()
             for g in generators:
-                g.update(enemies, eff_diff=cur_diff)
+                g.update(enemies, eff_diff=cur_diff, player_count=len(players))
             if boss is not None:
                 boss.update_boss(players, move_walls, molotovs, dt_scale)
                 boss_coffee_timer -= dt_scale
@@ -6177,6 +7163,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
                     sync_level_extras()
                     enemies, bullets, hit_sparks, molotovs, fire_pools, rolling_barrels = [], [], [], [], [], []
+                    revive_fallen_local_players()
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("level_up")
@@ -6191,9 +7178,10 @@ def play_game(net: LanSessionManager, start_boss=False):
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=True, loop_count=loop_count)
                     sync_level_extras()
                     enemies, bullets, hit_sparks, molotovs, fire_pools, rolling_barrels = [], [], [], [], [], []
-                    boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff()) if boss_spawn else None
+                    boss = Boss(boss_spawn[0], boss_spawn[1], eff_diff(), coop=(was_coop or len(players) >= 2)) if boss_spawn else None
                     boss_coffee_timer = 480.0
                     boss_barrel_timer = 320.0
+                    revive_fallen_local_players()
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("whistle")
@@ -6204,30 +7192,43 @@ def play_game(net: LanSessionManager, start_boss=False):
                     spawn_pos, walls, floor_tiles, generators, coffees, money, keys_items, whiskies, exit_rect, has_key, boss_spawn, boss_spawns, level_bg = build_level_geometry(level, boss_mode=False, loop_count=loop_count)
                     sync_level_extras()
                     enemies, bullets, hit_sparks, molotovs, fire_pools, rolling_barrels = [], [], [], [], [], []
+                    revive_fallen_local_players()
                     for p in players.values():
                         p.reset_position(spawn_pos[0], spawn_pos[1])
                     sfx.play("level_up")
                     pending_sfx.append("level_up")
                     trigger_banner(f"KVARTER {level} - {get_level_name(level)}", 90, subtitle=get_level_subtitle(level))
 
-            # 8. Ta bort utslagna spelare (om lokal spelare dör -> Game Over, Hosten migreras automatiskt till kvarvarande!)
+            # 8. Ta bort utslagna spelare (i 2P fortsätter spelet tills båda lokala stupat!)
             dead_ids = [cid for cid, p in players.items() if p.health <= 0]
             for cid in dead_ids:
-                if cid == net.client_id:
-                    my_p = players[cid]
-                    net.close()
-                    frozen = screen.copy()
-                    if show_death_overlay(frozen, my_p.score, level) == "QUIT":
-                        return "QUIT"
-                    return show_game_over_screen(my_p.score, level, play_death_sfx=False, round_num=loop_count + 1)
+                if cid in local_ids:
+                    saved_local_scores[cid] = players[cid].score
+                    players.pop(cid, None)
+                    fallen_local_ids.add(cid)
+                    if any(lid in players for lid in local_ids):
+                        sfx.play("scream")
+                        who = "SPELARE 1" if cid == net.client_id else "SPELARE 2"
+                        trigger_banner(f"{who} STUPADE!", 75)
+                    else:
+                        total_score = (
+                            saved_local_scores.get(net.client_id, 0) + saved_local_scores.get("local_p2", 0)
+                            if was_coop
+                            else saved_local_scores.get(net.client_id, 0)
+                        )
+                        net.close()
+                        frozen = screen.copy()
+                        if show_death_overlay(frozen, total_score, level, is_coop=was_coop) == "QUIT":
+                            return "QUIT"
+                        return show_game_over_screen(total_score, level, play_death_sfx=False, round_num=loop_count + 1, is_coop=was_coop)
                 else:
                     players.pop(cid, None)
                     net.peers.pop(cid, None)
 
             # 9. Synka deltagarlistan (roster) & skicka världstillstånd (20 Hz)
-            roster_sync = {
-                net.client_id: {"ip": "127.0.0.1", "port": GAME_PORT, "name": net.player_name, "slot": players[net.client_id].slot}
-            }
+            roster_sync = {}
+            if net.client_id in players:
+                roster_sync[net.client_id] = {"ip": "127.0.0.1", "port": GAME_PORT, "name": net.player_name, "slot": players[net.client_id].slot}
             for cid, peer in net.peers.items():
                 if cid in players:
                     roster_sync[cid] = {
@@ -6449,48 +7450,72 @@ def play_game(net: LanSessionManager, start_boss=False):
         lvl_name = get_level_name(level)
         round_num = loop_count + 1
         round_prefix = f"R{round_num} " if round_num >= 2 else ""
-        hud_left_str = f"{round_prefix}BARON BRÄNNVIN" if is_boss_level else f"{round_prefix}KV.{level} {lvl_name}"
-        kv_txt = hud_font.render(hud_left_str, True, SILVER)
-
-        my_hp = int(my_player.health) if my_player else 0
-        my_cash = my_player.score if my_player else last_known_score
         my_drunk = bool(my_player and my_player.drunk_timer > 0)
-        if hurt_pulse:
-            liv_txt = hud_font.render(f"LIV : {my_hp}", True, BLACK)
+        if p2_has_joined_run:
+            kv_short = f"{round_prefix}BOSS" if is_boss_level else f"{round_prefix}KV.{level}"
+            kv_txt = hud_font.render(kv_short, True, SILVER)
+            p1_obj = players.get(net.client_id)
+            p2_obj = players.get("local_p2")
+            p1_str = f"P1:{int(p1_obj.health)} ${p1_obj.score}" if p1_obj else f"P1:UTSL. ${saved_local_scores.get(net.client_id, 0)}"
+            p2_str = f"P2:{int(p2_obj.health)} ${p2_obj.score}" if p2_obj else f"P2:UTSL. ${saved_local_scores.get('local_p2', 0)}"
+            p1_col = (WHITE if (p1_obj.health >= 100 or (pulse_timer // 12) % 2 == 0) else MID_GRAY) if p1_obj else MID_GRAY
+            p2_col = (WHITE if (p2_obj.health >= 100 or (pulse_timer // 12) % 2 == 0) else MID_GRAY) if p2_obj else MID_GRAY
+            p1_txt = hud_font.render(p1_str, True, p1_col)
+            p2_txt = hud_font.render(p2_str, True, p2_col)
+            key_str = "NYCKEL:JA" if has_key else "NYCKEL:NEJ"
+            key_txt = hud_font.render(key_str, True, WHITE if has_key else MID_GRAY)
+            screen.blit(kv_txt, (hud_rect.left + 10, 21))
+            screen.blit(key_txt, (hud_rect.right - key_txt.get_width() - 10, 21))
+            mid_left = hud_rect.left + 10 + kv_txt.get_width() + 18
+            mid_right = hud_rect.right - key_txt.get_width() - 10 - 18
+            avail_w = max(40, mid_right - mid_left)
+            gap_w = max(12, avail_w - p1_txt.get_width() - p2_txt.get_width())
+            p1_x = mid_left + gap_w // 3
+            p2_x = p1_x + p1_txt.get_width() + gap_w // 3
+            screen.blit(p1_txt, (p1_x, 21))
+            screen.blit(p2_txt, (p2_x, 21))
         else:
-            liv_col = WHITE if (my_hp >= 100 or (pulse_timer // 12) % 2 == 0) else MID_GRAY
-            liv_txt = hud_font.render(f"LIV : {my_hp}", True, liv_col)
+            hud_left_str = f"{round_prefix}BARON BRÄNNVIN" if is_boss_level else f"{round_prefix}KV.{level} {lvl_name}"
+            kv_txt = hud_font.render(hud_left_str, True, SILVER)
 
-        key_str = "NYCKEL: JA" if has_key else "NYCKEL: NEJ"
-        key_txt = hud_font.render(key_str, True, WHITE if has_key else MID_GRAY)
-        cash_txt = hud_font.render(f"STÅLAR : ${my_cash}", True, WHITE)
+            my_hp = int(my_player.health) if my_player else 0
+            my_cash = my_player.score if my_player else last_known_score
+            if hurt_pulse:
+                liv_txt = hud_font.render(f"LIV : {my_hp}", True, BLACK)
+            else:
+                liv_col = WHITE if (my_hp >= 100 or (pulse_timer // 12) % 2 == 0) else MID_GRAY
+                liv_txt = hud_font.render(f"LIV : {my_hp}", True, liv_col)
 
-        cash_x = hud_rect.right - cash_txt.get_width() - 10
-        key_x = cash_x - key_txt.get_width() - 22
-        liv_x = key_x - liv_txt.get_width() - 22
+            key_str = "NYCKEL: JA" if has_key else "NYCKEL: NEJ"
+            key_txt = hud_font.render(key_str, True, WHITE if has_key else MID_GRAY)
+            cash_txt = hud_font.render(f"STÅLAR : ${my_cash}", True, WHITE)
 
-        drunk_txt = None
-        drunk_x = liv_x
-        if my_drunk:
-            d_col = BLACK if (pulse_timer // 10) % 2 == 0 else WHITE
-            drunk_txt = hud_font.render("BERUSAD", True, d_col)
-            drunk_x = liv_x - drunk_txt.get_width() - 18
+            cash_x = hud_rect.right - cash_txt.get_width() - 10
+            key_x = cash_x - key_txt.get_width() - 22
+            liv_x = key_x - liv_txt.get_width() - 22
 
-        left_limit = drunk_x - 10 if my_drunk else liv_x - 12
-        if hud_rect.left + 10 + kv_txt.get_width() > left_limit:
-            kv_txt = hud_font.render(f"{round_prefix}BOSS" if is_boss_level else f"{round_prefix}KV.{level}", True, SILVER)
+            drunk_txt = None
+            drunk_x = liv_x
+            if my_drunk:
+                d_col = BLACK if (pulse_timer // 10) % 2 == 0 else WHITE
+                drunk_txt = hud_font.render("BERUSAD", True, d_col)
+                drunk_x = liv_x - drunk_txt.get_width() - 18
 
-        screen.blit(kv_txt, (hud_rect.left + 10, 21))
-        if my_drunk and drunk_txt is not None:
-            if (pulse_timer // 10) % 2 == 0:
-                pygame.draw.rect(screen, SILVER, (drunk_x - 5, 17, drunk_txt.get_width() + 10, drunk_txt.get_height() + 6))
-            screen.blit(drunk_txt, (drunk_x, 21))
-        if hurt_pulse:
-            liv_bg = pygame.Rect(liv_x - 6, 17, liv_txt.get_width() + 12, liv_txt.get_height() + 6)
-            pygame.draw.rect(screen, WHITE, liv_bg)
-        screen.blit(liv_txt, (liv_x, 21))
-        screen.blit(key_txt, (key_x, 21))
-        screen.blit(cash_txt, (cash_x, 21))
+            left_limit = drunk_x - 10 if my_drunk else liv_x - 12
+            if hud_rect.left + 10 + kv_txt.get_width() > left_limit:
+                kv_txt = hud_font.render(f"{round_prefix}BOSS" if is_boss_level else f"{round_prefix}KV.{level}", True, SILVER)
+
+            screen.blit(kv_txt, (hud_rect.left + 10, 21))
+            if my_drunk and drunk_txt is not None:
+                if (pulse_timer // 10) % 2 == 0:
+                    pygame.draw.rect(screen, SILVER, (drunk_x - 5, 17, drunk_txt.get_width() + 10, drunk_txt.get_height() + 6))
+                screen.blit(drunk_txt, (drunk_x, 21))
+            if hurt_pulse:
+                liv_bg = pygame.Rect(liv_x - 6, 17, liv_txt.get_width() + 12, liv_txt.get_height() + 6)
+                pygame.draw.rect(screen, WHITE, liv_bg)
+            screen.blit(liv_txt, (liv_x, 21))
+            screen.blit(key_txt, (key_x, 21))
+            screen.blit(cash_txt, (cash_x, 21))
 
         if exit_rect:
             if has_key:
@@ -6542,7 +7567,7 @@ def play_game(net: LanSessionManager, start_boss=False):
                 hit_sparks.remove(sp)
 
         for cid, p in players.items():
-            p.draw(screen, is_local=(cid == net.client_id), show_tag=(len(players) > 1))
+            p.draw(screen, is_local=(cid == net.client_id), show_tag=(len(players) > 1 or was_coop))
             if p.drunk_timer > 0:
                 wob_x = int(math.sin(now_draw_ms * 0.018) * 3)
                 hick_s = hud_font.render("*HICK!*", True, WHITE)

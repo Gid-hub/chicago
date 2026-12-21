@@ -1,27 +1,56 @@
-[
-  {
-    "name": "KALLE KOFOT",
-    "score": 1500,
-    "level": 4
-  },
-  {
-    "name": "SVARTE FILIP",
-    "score": 1100,
-    "level": 3
-  },
-  {
-    "name": "BRUKS-BERRA",
-    "score": 800,
-    "level": 3
-  },
-  {
-    "name": "SPRIT-SIGGE",
-    "score": 500,
-    "level": 2
-  },
-  {
-    "name": "TRAS-OLLE",
-    "score": 250,
-    "level": 1
-  }
-]
+{
+  "solo": [
+    {
+      "name": "KALLE KOFOT",
+      "score": 1500,
+      "level": 4
+    },
+    {
+      "name": "SVARTE FILIP",
+      "score": 1100,
+      "level": 3
+    },
+    {
+      "name": "BRUKS-BERRA",
+      "score": 800,
+      "level": 3
+    },
+    {
+      "name": "SPRIT-SIGGE",
+      "score": 500,
+      "level": 2
+    },
+    {
+      "name": "TRAS-OLLE",
+      "score": 250,
+      "level": 1
+    }
+  ],
+  "coop": [
+    {
+      "name": "KALLE / FILIP",
+      "score": 2400,
+      "level": 4
+    },
+    {
+      "name": "BERRA / SIGGE",
+      "score": 1800,
+      "level": 3
+    },
+    {
+      "name": "OLLE / GURRA",
+      "score": 1300,
+      "level": 3
+    },
+    {
+      "name": "KENNY / JAN",
+      "score": 900,
+      "level": 2
+    },
+    {
+      "name": "NISSE / MALTE",
+      "score": 500,
+      "level": 1
+    }
+  ]
+}
