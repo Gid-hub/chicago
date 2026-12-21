@@ -2166,19 +2166,19 @@ PLAYER_TAGS = {
 
 # --- HIGHSCORE ---
 DEFAULT_SCORES = [
-    {"name": "KALLE KOFOT", "score": 1500, "level": 4},
-    {"name": "SVARTE FILIP", "score": 1100, "level": 3},
-    {"name": "BRUKS-BERRA", "score": 800,  "level": 3},
-    {"name": "SPRIT-SIGGE", "score": 500,  "level": 2},
-    {"name": "TRAS-OLLE", "score": 250,  "level": 1},
+    {"name": "KALLE KOFOT",  "score": 12900, "level": 10},
+    {"name": "SVARTE FILIP", "score": 10600, "level": 9},
+    {"name": "BRUKS-BERRA",  "score": 8500,  "level": 8},
+    {"name": "SPRIT-SIGGE",  "score": 6600,  "level": 7},
+    {"name": "TRAS-OLLE",    "score": 5000,  "level": 6},
 ]
 
 DEFAULT_COOP_SCORES = [
-    {"name": "KALLE / FILIP", "score": 2400, "level": 4},
-    {"name": "BERRA / SIGGE", "score": 1800, "level": 3},
-    {"name": "OLLE / GURRA",  "score": 1300, "level": 3},
-    {"name": "KENNY / JAN",   "score": 900,  "level": 2},
-    {"name": "NISSE / MALTE", "score": 500,  "level": 1},
+    {"name": "KENNY / JAN",   "score": 25000, "level": 10},
+    {"name": "KALLE / FILLE", "score": 20600, "level": 9},
+    {"name": "BERRA / SIGGE", "score": 16500, "level": 8},
+    {"name": "OLLE / GURRA",  "score": 12900, "level": 7},
+    {"name": "NISSE / MALTE", "score": 9800,  "level": 6},
 ]
 
 LEGACY_DEFAULT_MAP = {
